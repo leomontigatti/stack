@@ -174,15 +174,20 @@ test("a file stack stopped sharing is reported, then removed, unless the project
   }
 });
 
-test("removed.json names the files that left `files/`, and no other", () => {
+test("removed.json names the files a release shared and `files/` no longer has, and no other", () => {
   const root = fileURLToPath(new URL("..", import.meta.url));
-  const git = (...args) => spawnSync("git", args, { cwd: root, encoding: "utf8" }).stdout.trim();
-  assert.equal(git("rev-parse", "--is-shallow-repository"), "false", "this test needs the whole history");
+  const git = (...args) => {
+    const { status, stdout, stderr } = spawnSync("git", args, { cwd: root, encoding: "utf8" });
+    assert.equal(status, 0, stderr);
+    return stdout.split("\n").filter((line) => line !== "");
+  };
+  // Releases, not commits: only a release reaches a project, whose own file a sync must not delete.
+  const releases = git("tag", "--list", "v*", "--merged", "HEAD");
+  assert.notEqual(releases.length, 0, "this test needs the tags and the whole history");
+  const released = releases.flatMap((tag) => git("ls-tree", "-r", "--name-only", `${tag}:files`));
   const removed = JSON.parse(readFileSync(path.join(root, "removed.json"), "utf8"));
-  const left = git("log", "-m", "--no-renames", "--diff-filter=D", "--name-only", "--format=", "HEAD", "--", "files/")
-    .split("\n")
-    .filter((file) => file !== "" && !existsSync(path.join(root, file)))
-    .map((file) => file.slice("files/".length));
-  // Both ways: a sync deletes what the list names, so it names nothing a project made itself.
-  assert.deepEqual(removed.toSorted(), [...new Set(left)].sort());
+  assert.deepEqual(
+    removed.toSorted(),
+    [...new Set(released)].filter((file) => !existsSync(path.join(root, "files", file))).sort(),
+  );
 });

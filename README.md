@@ -45,7 +45,7 @@ The check fails on an exception with no reason, and on one that no longer except
 1. Edit here, or run `node bump.mjs` for the versions. Node, pnpm and the tools pinned in
    `project-ci.yml` (gitleaks, zizmor, actionlint: version and checksum together) move by hand,
    to releases at least three days old.
-   A file that leaves `files/` goes into `removed.json`; a test fails without it.
+   A released file that leaves `files/` goes into `removed.json`; a test fails without it.
 2. `node --test 'test/*.test.mjs'`.
 3. Try it in a project before releasing: `STACK_DIR=<this checkout> pnpm stack:sync`, then
    `pnpm install` and that project's own checks. The shared files' tests run there.
