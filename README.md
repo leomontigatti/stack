@@ -58,6 +58,8 @@ The check fails on an exception with no reason, and on one that no longer except
 
 Copy `files/scripts/stack.mjs`, `.github/workflows/` and the `package.json` scripts from a sibling
 project, run `pnpm stack:sync --to <latest release>`, and settle what `pnpm check:stack` still lists.
-The CI calls these scripts by name: `check`, `check:worker-types`, `check:migrations`,
+Settings every worktree's `.env.local` starts with, beyond its port, go in a committed `worktree.env`.
+The project's own checks go in the `extra-checks` input of `project-ci.yml`, which runs them with
+`AGENT_WORKFLOW_DIR` set. The CI calls these scripts by name: `check`, `check:worker-types`, `check:migrations`,
 `check:dependency-audit`, `check:fallow`, `check:dupes`, `test:unit`, `test:workers`, `build` and
 `test:e2e`.
