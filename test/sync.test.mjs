@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
@@ -69,11 +69,12 @@ test("an exception with a reason holds a version and a file", () => {
 
 test("an exception with no reason, or that excepts nothing, fails the check", () => {
   run();
-  write("stack.json", JSON.stringify({ versions: { react: "", "left-pad": "gone" } }));
+  write("stack.json", JSON.stringify({ versions: { react: "", "left-pad": "gone", "vitest@*": "a reason" } }));
   const { status, stderr } = run("--check");
   assert.equal(status, 1);
   assert.match(stderr, /react.*gives no reason/);
   assert.match(stderr, /react matches stack again/);
+  assert.match(stderr, /vitest@\* matches stack again/);
   assert.match(stderr, /left-pad is no shared version/);
 });
 
@@ -82,24 +83,50 @@ test("a missing override is reported, never guessed at", () => {
   const { status, stderr } = run();
   assert.equal(status, 1);
   assert.match(stderr, /add `vitest@\*/);
+  // Refused whole: nothing half-synced is left behind.
+  assert.match(read("package.json"), /"react":"\^18\.0\.0"/);
+  assert.equal(existsSync(path.join(project, "scripts")), false);
 });
 
-test("workflows that pin two commits of stack fail before anything is fetched", () => {
+test("an override counts only under `overrides`", () => {
   run();
-  mkdirSync(path.join(project, ".github/workflows"), { recursive: true });
-  const uses = (commit) => `    uses: leomontigatti/stack/.github/workflows/x.yml@${commit.repeat(40)} # v0.1.0\n`;
-  write(".github/workflows/a.yml", uses("a"));
-  write(".github/workflows/b.yml", uses("b"));
-  assert.throws(
-    () => execFileSync(process.execPath, ["scripts/stack.mjs", "--check"], { cwd: project, stdio: "pipe", env: { ...process.env, STACK_DIR: "" } }),
-    /pin 2 commits/,
-  );
+  write("pnpm-workspace.yaml", read("pnpm-workspace.yaml").replace("overrides:", "overrides: {}\ncatalog:"));
+  const { status, stderr } = run("--check");
+  assert.equal(status, 1);
+  assert.match(stderr, /add `vite@\*/);
 });
+
+for (const [name, other, message] of [
+  ["two commits", "b".repeat(40), /pin 2 commits/],
+  ["a commit and a tag", "v0.1.0", /v0\.1\.0, which is no commit/],
+]) {
+  test(`workflows that pin ${name} fail the project's check`, () => {
+    run();
+    mkdirSync(path.join(project, ".github/workflows"), { recursive: true });
+    const uses = (ref) => `    uses: leomontigatti/stack/.github/workflows/x.yml@${ref}\n`;
+    write(".github/workflows/a.yml", uses("a".repeat(40)));
+    write(".github/workflows/b.yml", uses(other));
+    const { status, stderr } = spawnSync(process.execPath, ["scripts/stack.mjs", "--check"], {
+      cwd: project,
+      encoding: "utf8",
+      env: { ...process.env, STACK_DIR: "" },
+    });
+    assert.notEqual(status, 0);
+    assert.match(stderr, message);
+  });
+}
 
 test("a bump stays in the major, on 0.x in the minor, and waits three days", () => {
   const now = Date.parse("2026-01-10T00:00:00Z");
   const old = "2026-01-01T00:00:00Z";
   const times = { "1.2.0": old, "1.10.0": old, "1.11.0": "2026-01-08T00:00:00Z", "2.0.0": old, "1.12.0-beta.1": old };
   assert.equal(newestAllowed("1.2.0", times, now), "1.10.0");
-  assert.equal(newestAllowed("0.3.1", { "0.3.2": old, "0.4.0": old }, now), "0.3.2");
+  assert.equal(newestAllowed("0.3.1", { "0.3.1": old, "0.3.2": old, "0.4.0": old }, now), "0.3.2");
+});
+
+test("a bump leaves an unpublished version for the newest one npm still has", () => {
+  const now = Date.parse("2026-01-10T00:00:00Z");
+  const old = "2026-01-01T00:00:00Z";
+  assert.equal(newestAllowed("1.3.0", { "1.1.0": old, "1.2.0": old }, now), "1.2.0");
+  assert.equal(newestAllowed("1.3.0", { "2.0.0": old }, now), undefined);
 });

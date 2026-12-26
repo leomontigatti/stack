@@ -101,21 +101,27 @@ export function plan(project, stack = stackRoot) {
   // Edited as text: a YAML round trip would drop the comments that explain each entry.
   const workspacePath = path.join(project, "pnpm-workspace.yaml");
   const before = existsSync(workspacePath) ? readFileSync(workspacePath, "utf8") : "";
-  let workspace = before;
+  const lines = before.split("\n");
+  const start = lines.indexOf("overrides:");
+  const next = lines.findIndex((line, index) => index > start && /^[^\s#]/.test(line));
+  const end = next === -1 ? lines.length : next;
   const overridden = [];
   for (const [name, wanted] of Object.entries(versions.overrides)) {
+    const at = lines.findIndex(
+      (line, index) => start !== -1 && index > start && index < end && line.startsWith(`  ${name}: `),
+    );
+    const current = lines[at]?.slice(name.length + 4);
     if (name in exceptions.versions) {
       seen.add(name);
-      continue;
-    }
-    const line = workspace.split("\n").find((one) => one.startsWith(`  ${name}: `));
-    if (line === undefined) {
+      if (current === wanted) problems.push(`stack.json: ${name} matches stack again: drop its exception.`);
+    } else if (current === undefined) {
       problems.push(`pnpm-workspace.yaml: add \`${name}: ${wanted}\` under \`overrides\`.`);
-    } else if (line !== `  ${name}: ${wanted}`) {
-      overridden.push(`${name} is ${line.slice(name.length + 4)}, stack has ${wanted}`);
-      workspace = workspace.replace(line, () => `  ${name}: ${wanted}`);
+    } else if (current !== wanted) {
+      overridden.push(`${name} is ${current}, stack has ${wanted}`);
+      lines[at] = `  ${name}: ${wanted}`;
     }
   }
+  const workspace = lines.join("\n");
   if (workspace !== before) {
     writes.push({ path: "pnpm-workspace.yaml", content: workspace, what: overridden });
   }
@@ -155,6 +161,11 @@ function main() {
   const check = flags.includes("--check");
   const { problems, writes } = plan(project);
   for (const problem of problems) console.error(problem);
+  if (problems.length > 0 && !check) {
+    console.error("Nothing was synced: settle these first.");
+    process.exitCode = 1;
+    return;
+  }
   for (const write of writes) {
     for (const what of write.what) (check ? console.error : console.log)(`${write.path}: ${what}`);
     if (check) continue;
@@ -163,8 +174,8 @@ function main() {
     writeFileSync(target, write.content);
     if (write.mode !== undefined) chmodSync(target, write.mode);
   }
-  if (problems.length > 0 || (check && writes.length > 0)) {
-    if (check) console.error("Run `pnpm stack:sync`, then `pnpm install`. A shared file or version changes in stack, never here.");
+  if (check && problems.length + writes.length > 0) {
+    console.error("Run `pnpm stack:sync`, then `pnpm install`. A shared file or version changes in stack, never here.");
     process.exitCode = 1;
     return;
   }

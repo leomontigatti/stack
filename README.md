@@ -42,11 +42,13 @@ The check fails on an exception with no reason, and on one that no longer except
 ## Changing it
 
 1. Edit here, or run `node bump.mjs` for the versions. Node, pnpm and the tools pinned in
-   `project-ci.yml` (gitleaks, zizmor, actionlint: version and checksum together) move by hand.
+   `project-ci.yml` (gitleaks, zizmor, actionlint: version and checksum together) move by hand,
+   to releases at least three days old.
 2. `node --test 'test/*.test.mjs'`.
 3. Try it in a project before releasing: `STACK_DIR=<this checkout> pnpm stack:sync`, then
    `pnpm install` and that project's own checks. The shared files' tests run there.
-4. Merge, tag (`v<major>.<minor>.<patch>`), then `pnpm stack:sync --to <tag>` in each project.
+4. Merge, then release (`gh release create v<major>.<minor>.<patch>`). A shared version that moves by
+   a major gets a release of its own, whose number moves by a major too. Then `pnpm stack:sync --to <tag>` in each project.
 
 ## Adding a project
 

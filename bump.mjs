@@ -29,16 +29,22 @@ function sameLine(from, to) {
 }
 
 /**
+ * `current` when nothing newer is allowed, or `undefined` when npm no longer has it nor
+ * an allowed one to take its place.
+ *
  * @param {string} current
- * @param {Record<string, string>} times each published version and when
+ * @param {Record<string, string>} times each version npm has, and when it was published
  * @param {number} now
+ * @returns {string | undefined}
  */
 export function newestAllowed(current, times, now) {
   return Object.entries(times)
     .filter(([version]) => /^\d+\.\d+\.\d+$/.test(version) && sameLine(current, version))
     .filter(([, time]) => now - Date.parse(time) >= minimumAge)
     .map(([version]) => version)
-    .reduce((best, version) => (compare(version, best) > 0 ? version : best), current);
+    .concat(current in times ? [current] : [])
+    .sort(compare)
+    .at(-1);
 }
 
 /** @param {string} name */
@@ -60,6 +66,7 @@ async function main() {
     // `time` keeps unpublished versions, which cannot be installed.
     const times = Object.fromEntries(Object.entries(time).filter(([version]) => version in published));
     const next = newestAllowed(current, times, now);
+    if (next === undefined) throw new Error(`npm no longer has ${name} ${current}, nor a release to replace it.`);
     if (next !== current) console.log(`${name}: ${current} to ${next}`);
     versions.dependencies[name] = next;
     if (name !== "vite-plus") return;
