@@ -102,7 +102,7 @@ export function plan(project, stack = stackRoot) {
   const workspacePath = path.join(project, "pnpm-workspace.yaml");
   const before = existsSync(workspacePath) ? readFileSync(workspacePath, "utf8") : "";
   const lines = before.split("\n");
-  const start = lines.indexOf("overrides:");
+  const start = lines.findIndex((line) => /^overrides:\s*(#.*)?$/.test(line));
   const next = lines.findIndex((line, index) => index > start && /^[^\s#]/.test(line));
   const end = next === -1 ? lines.length : next;
   const overridden = [];
@@ -110,7 +110,7 @@ export function plan(project, stack = stackRoot) {
     const at = lines.findIndex(
       (line, index) => start !== -1 && index > start && index < end && line.startsWith(`  ${name}: `),
     );
-    const current = lines[at]?.slice(name.length + 4);
+    const [current, comment = ""] = lines[at]?.slice(name.length + 4).split(/(?=\s+#)/, 2) ?? [];
     if (name in exceptions.versions) {
       seen.add(name);
       if (current === wanted) problems.push(`stack.json: ${name} matches stack again: drop its exception.`);
@@ -118,7 +118,7 @@ export function plan(project, stack = stackRoot) {
       problems.push(`pnpm-workspace.yaml: add \`${name}: ${wanted}\` under \`overrides\`.`);
     } else if (current !== wanted) {
       overridden.push(`${name} is ${current}, stack has ${wanted}`);
-      lines[at] = `  ${name}: ${wanted}`;
+      lines[at] = `  ${name}: ${wanted}${comment}`;
     }
   }
   const workspace = lines.join("\n");

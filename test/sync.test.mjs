@@ -88,6 +88,17 @@ test("a missing override is reported, never guessed at", () => {
   assert.equal(existsSync(path.join(project, "scripts")), false);
 });
 
+test("comments beside the overrides are kept, and are no part of a version", () => {
+  write("pnpm-workspace.yaml", `overrides: # shared\n  vite@*: old # why\n  vitest@*: ${versions.overrides["vitest@*"]} # pin\n`);
+  assert.equal(run().status, 0);
+  assert.equal(
+    read("pnpm-workspace.yaml"),
+    `overrides: # shared\n  vite@*: ${versions.overrides["vite@*"]} # why\n  vitest@*: ${versions.overrides["vitest@*"]} # pin\n`,
+  );
+  write("stack.json", JSON.stringify({ versions: { "vitest@*": "a reason" } }));
+  assert.match(run("--check").stderr, /vitest@\* matches stack again/);
+});
+
 test("an override counts only under `overrides`", () => {
   run();
   write("pnpm-workspace.yaml", read("pnpm-workspace.yaml").replace("overrides:", "overrides: {}\ncatalog:"));
@@ -97,13 +108,13 @@ test("an override counts only under `overrides`", () => {
 });
 
 for (const [name, other, message] of [
-  ["two commits", "b".repeat(40), /pin 2 commits/],
+  ["two commits, one quoted", `${"b".repeat(40)}"`, /pin 2 commits/],
   ["a commit and a tag", "v0.1.0", /v0\.1\.0, which is no commit/],
 ]) {
   test(`workflows that pin ${name} fail the project's check`, () => {
     run();
     mkdirSync(path.join(project, ".github/workflows"), { recursive: true });
-    const uses = (ref) => `    uses: leomontigatti/stack/.github/workflows/x.yml@${ref}\n`;
+    const uses = (ref) => `    uses: ${ref.endsWith('"') ? '"' : ""}leomontigatti/stack/.github/workflows/x.yml@${ref}\n`;
     write(".github/workflows/a.yml", uses("a".repeat(40)));
     write(".github/workflows/b.yml", uses(other));
     const { status, stderr } = spawnSync(process.execPath, ["scripts/stack.mjs", "--check"], {
