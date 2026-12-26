@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -8,8 +8,9 @@ import { fileURLToPath } from "node:url";
 //   node sync.mjs <project directory> [--check]
 //
 // What it sets: the shared versions in `package.json`, `.nvmrc` and the overrides of
-// `pnpm-workspace.yaml`, and every file under `files/`, copied to the same path. A project's
-// `stack.json` holds its exceptions, each with its reason (README.md § Exceptions).
+// `pnpm-workspace.yaml`, and every file under `files/`, copied to the same path; a file
+// `removed.json` names, once shared, is deleted. A project's `stack.json` holds its exceptions,
+// each with its reason (README.md § Exceptions).
 
 const stackRoot = path.dirname(fileURLToPath(import.meta.url));
 
@@ -43,7 +44,7 @@ export function plan(project, stack = stackRoot) {
   const versions = readJson(path.join(stack, "versions.json"));
   const exceptions = readExceptions(project);
   const problems = [];
-  /** @type {{ path: string, content: string, mode?: number, what: string[] }[]} */
+  /** @type {{ path: string, content: string | null, mode?: number, what: string[] }[]} */
   const writes = [];
 
   for (const [kind, entries] of Object.entries(exceptions)) {
@@ -142,11 +143,20 @@ export function plan(project, stack = stackRoot) {
     });
   }
 
+  /** @type {string[]} */
+  const removed = readJson(path.join(stack, "removed.json")).filter((/** @type {string} */ file) =>
+    existsSync(path.join(project, file)),
+  );
+  for (const file of removed) {
+    if (file in exceptions.files) continue;
+    writes.push({ path: file, content: null, what: ["stack no longer shares it: delete it, or except it"] });
+  }
+
   for (const name of Object.keys(exceptions.versions)) {
     if (!seen.has(name)) problems.push(`stack.json: ${name} is no shared version used here: drop its exception.`);
   }
   for (const file of Object.keys(exceptions.files)) {
-    if (!sharedFiles.includes(file)) problems.push(`stack.json: ${file} is no shared file: drop its exception.`);
+    if (!sharedFiles.includes(file) && !removed.includes(file)) problems.push(`stack.json: ${file} is no shared file: drop its exception.`);
   }
   return { problems, writes };
 }
@@ -170,6 +180,10 @@ function main() {
     for (const what of write.what) (check ? console.error : console.log)(`${write.path}: ${what}`);
     if (check) continue;
     const target = path.join(project, write.path);
+    if (write.content === null) {
+      rmSync(target);
+      continue;
+    }
     mkdirSync(path.dirname(target), { recursive: true });
     writeFileSync(target, write.content);
     if (write.mode !== undefined) chmodSync(target, write.mode);

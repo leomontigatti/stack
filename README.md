@@ -9,6 +9,7 @@ only through a PR of its own.
 | ---------------------------------- | ------------------------------------------------------------------------------ |
 | `versions.json`                    | Node, pnpm, the Vite+ overrides and every shared dependency, each exact        |
 | `files/`                           | Files copied unchanged to the same path in each project                        |
+| `removed.json`                     | Files once under `files/`, which a sync deletes from a project                 |
 | `.github/workflows/project-*.yml`  | The CI each project calls                                                      |
 | `sync.mjs`                         | Brings a project in step, or lists where it differs (`--check`)                |
 | `bump.mjs`                         | Moves `versions.json` to the newest releases inside each major, three days old |
@@ -44,11 +45,14 @@ The check fails on an exception with no reason, and on one that no longer except
 1. Edit here, or run `node bump.mjs` for the versions. Node, pnpm and the tools pinned in
    `project-ci.yml` (gitleaks, zizmor, actionlint: version and checksum together) move by hand,
    to releases at least three days old.
+   A file that leaves `files/` goes into `removed.json`; a test fails without it.
 2. `node --test 'test/*.test.mjs'`.
 3. Try it in a project before releasing: `STACK_DIR=<this checkout> pnpm stack:sync`, then
    `pnpm install` and that project's own checks. The shared files' tests run there.
 4. Merge, then release (`gh release create v<major>.<minor>.<patch>`). A shared version that moves by
-   a major gets a release of its own, whose number moves by a major too. Then `pnpm stack:sync --to <tag>` in each project.
+   a major gets a release of its own, whose number moves by a major too, and
+   routine bumps get one that changes `versions.json` alone: that is the kind a project's weekly
+   update may merge without its owner. Then `pnpm stack:sync --to <tag>` in each project.
 
 ## Adding a project
 
