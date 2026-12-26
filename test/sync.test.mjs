@@ -89,11 +89,11 @@ test("a missing override is reported, never guessed at", () => {
 });
 
 test("comments beside the overrides are kept, and are no part of a version", () => {
-  write("pnpm-workspace.yaml", `overrides: # shared\n  vite@*: old # why\n  vitest@*: ${versions.overrides["vitest@*"]} # pin\n`);
+  write("pnpm-workspace.yaml", `overrides: # shared\n  vite@*: old # why # really\n  vitest@*: ${versions.overrides["vitest@*"]} # pin\n`);
   assert.equal(run().status, 0);
   assert.equal(
     read("pnpm-workspace.yaml"),
-    `overrides: # shared\n  vite@*: ${versions.overrides["vite@*"]} # why\n  vitest@*: ${versions.overrides["vitest@*"]} # pin\n`,
+    `overrides: # shared\n  vite@*: ${versions.overrides["vite@*"]} # why # really\n  vitest@*: ${versions.overrides["vitest@*"]} # pin\n`,
   );
   write("stack.json", JSON.stringify({ versions: { "vitest@*": "a reason" } }));
   assert.match(run("--check").stderr, /vitest@\* matches stack again/);

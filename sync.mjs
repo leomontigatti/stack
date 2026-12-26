@@ -110,11 +110,11 @@ export function plan(project, stack = stackRoot) {
     const at = lines.findIndex(
       (line, index) => start !== -1 && index > start && index < end && line.startsWith(`  ${name}: `),
     );
-    const [current, comment = ""] = lines[at]?.slice(name.length + 4).split(/(?=\s+#)/, 2) ?? [];
+    const [, current, comment = ""] = /^(.*?)(\s+#.*)?$/.exec(lines[at]?.slice(name.length + 4) ?? "") ?? [];
     if (name in exceptions.versions) {
       seen.add(name);
       if (current === wanted) problems.push(`stack.json: ${name} matches stack again: drop its exception.`);
-    } else if (current === undefined) {
+    } else if (at === -1) {
       problems.push(`pnpm-workspace.yaml: add \`${name}: ${wanted}\` under \`overrides\`.`);
     } else if (current !== wanted) {
       overridden.push(`${name} is ${current}, stack has ${wanted}`);
