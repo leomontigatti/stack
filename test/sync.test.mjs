@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
@@ -89,11 +89,11 @@ test("a missing override is reported, never guessed at", () => {
 });
 
 test("comments beside the overrides are kept, and are no part of a version", () => {
-  write("pnpm-workspace.yaml", `overrides: # shared\n  vite@*: old # why\n  vitest@*: ${versions.overrides["vitest@*"]} # pin\n`);
+  write("pnpm-workspace.yaml", `overrides: # shared\n  vite@*: old # why # really\n  vitest@*: ${versions.overrides["vitest@*"]} # pin\n`);
   assert.equal(run().status, 0);
   assert.equal(
     read("pnpm-workspace.yaml"),
-    `overrides: # shared\n  vite@*: ${versions.overrides["vite@*"]} # why\n  vitest@*: ${versions.overrides["vitest@*"]} # pin\n`,
+    `overrides: # shared\n  vite@*: ${versions.overrides["vite@*"]} # why # really\n  vitest@*: ${versions.overrides["vitest@*"]} # pin\n`,
   );
   write("stack.json", JSON.stringify({ versions: { "vitest@*": "a reason" } }));
   assert.match(run("--check").stderr, /vitest@\* matches stack again/);
@@ -140,4 +140,54 @@ test("a bump leaves an unpublished version for the newest one npm still has", ()
   const old = "2026-01-01T00:00:00Z";
   assert.equal(newestAllowed("1.3.0", { "1.1.0": old, "1.2.0": old }, now), "1.2.0");
   assert.equal(newestAllowed("1.3.0", { "2.0.0": old }, now), undefined);
+});
+
+test("a file stack stopped sharing is reported, then removed, unless the project keeps it with a reason", () => {
+  const stack = mkdtempSync(path.join(tmpdir(), "stack-copy-"));
+  try {
+    for (const entry of ["sync.mjs", "versions.json", "files"]) {
+      cpSync(fileURLToPath(new URL(`../${entry}`, import.meta.url)), path.join(stack, entry), { recursive: true });
+    }
+    writeFileSync(path.join(stack, "removed.json"), JSON.stringify(["scripts/gone.ts", "scripts/kept.ts"]));
+    const from = (...flags) =>
+      spawnSync(process.execPath, [path.join(stack, "sync.mjs"), project, ...flags], { encoding: "utf8" });
+    assert.equal(from().status, 0);
+    write("scripts/gone.ts", "old");
+    write("scripts/kept.ts", "old");
+    write("stack.json", JSON.stringify({ files: { "scripts/kept.ts": "a reason" } }));
+
+    const { status, stderr } = from("--check");
+    assert.equal(status, 1);
+    assert.match(stderr, /scripts\/gone\.ts: stack no longer shares it/);
+    assert.doesNotMatch(stderr, /kept/);
+    assert.equal(existsSync(path.join(project, "scripts/gone.ts")), true);
+
+    assert.equal(from().status, 0);
+    assert.equal(existsSync(path.join(project, "scripts/gone.ts")), false);
+    assert.equal(existsSync(path.join(project, "scripts/kept.ts")), true);
+    assert.equal(from("--check").status, 0);
+
+    rmSync(path.join(project, "scripts/kept.ts"));
+    assert.match(from("--check").stderr, /scripts\/kept\.ts is no shared file: drop its exception/);
+  } finally {
+    rmSync(stack, { recursive: true, force: true });
+  }
+});
+
+test("removed.json names the files a release shared and `files/` no longer has, and no other", () => {
+  const root = fileURLToPath(new URL("..", import.meta.url));
+  const git = (...args) => {
+    const { status, stdout, stderr } = spawnSync("git", args, { cwd: root, encoding: "utf8" });
+    assert.equal(status, 0, stderr);
+    return stdout.split("\n").filter((line) => line !== "");
+  };
+  // Releases, not commits: only a release reaches a project, whose own file a sync must not delete.
+  const releases = git("tag", "--list", "v*", "--merged", "HEAD");
+  assert.notEqual(releases.length, 0, "this test needs the tags and the whole history");
+  const released = releases.flatMap((tag) => git("ls-tree", "-r", "--name-only", `${tag}:files`));
+  const removed = JSON.parse(readFileSync(path.join(root, "removed.json"), "utf8"));
+  assert.deepEqual(
+    removed.toSorted(),
+    [...new Set(released)].filter((file) => !existsSync(path.join(root, "files", file))).sort(),
+  );
 });

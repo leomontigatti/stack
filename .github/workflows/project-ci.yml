@@ -116,6 +116,17 @@ jobs:
       # Migrations on main are never edited: every `.sql` on origin/main is unchanged
       # and the journal only appends (docs/agents/coding-standards.md).
       - run: pnpm check:migrations
+      # A project's own check may read the shared workflow's labels, which a machine has at
+      # `~/.agents/workflow`: CI gets the version `review-record` pins, so no second pin drifts.
+      - name: check out the shared workflow at review-record's pin
+        if: inputs.extra-checks != ''
+        run: |
+          set -euo pipefail
+          sha=$(grep -oE 'agent-workflow/actions/review-record@[0-9a-f]{40}' .github/workflows/review-record.yml | cut -d@ -f2)
+          git init -q "$RUNNER_TEMP/agent-workflow"
+          git -C "$RUNNER_TEMP/agent-workflow" fetch -q --depth 1 https://github.com/leomontigatti/agent-workflow "$sha"
+          git -C "$RUNNER_TEMP/agent-workflow" checkout -q FETCH_HEAD
+          echo "AGENT_WORKFLOW_DIR=$RUNNER_TEMP/agent-workflow" >> "$GITHUB_ENV"
       # Through the environment, never interpolated into `run:` (zizmor `template-injection`).
       - name: the project's own checks
         if: inputs.extra-checks != ''
