@@ -1,0 +1,105 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { newestAllowed } from "../bump.mjs";
+
+const sync = fileURLToPath(new URL("../sync.mjs", import.meta.url));
+const versions = JSON.parse(readFileSync(new URL("../versions.json", import.meta.url), "utf8"));
+let project = "";
+
+const write = (file, content) => writeFileSync(path.join(project, file), content);
+const read = (file) => readFileSync(path.join(project, file), "utf8");
+const run = (...flags) => spawnSync(process.execPath, [sync, project, ...flags], { encoding: "utf8" });
+
+beforeEach(() => {
+  project = mkdtempSync(path.join(tmpdir(), "stack-test-"));
+  write(
+    "package.json",
+    JSON.stringify({ dependencies: { react: "^18.0.0", "only-here": "^1.0.0" }, engines: { node: "^20.0.0" } }),
+  );
+  write(
+    "pnpm-workspace.yaml",
+    "# why\noverrides:\n  vite@*: old\n  # kept\n  vitest@*: 1.0.0\n  ws@>=8: ^8.1.0\n",
+  );
+});
+afterEach(() => rmSync(project, { recursive: true, force: true }));
+
+test("a check lists what differs and changes nothing", () => {
+  const before = read("package.json");
+  const { status, stderr } = run("--check");
+  assert.equal(status, 1);
+  assert.match(stderr, /package\.json: react is \^18\.0\.0/);
+  assert.match(stderr, /scripts\/stack\.mjs: it is missing/);
+  assert.equal(read("package.json"), before);
+});
+
+test("a sync brings a project in step and leaves its own entries alone", () => {
+  assert.equal(run().status, 0);
+  const manifest = JSON.parse(read("package.json"));
+  assert.deepEqual(manifest.dependencies, { react: versions.dependencies.react, "only-here": "^1.0.0" });
+  const workspace = read("pnpm-workspace.yaml");
+  assert.ok(workspace.includes(`vite@*: ${versions.overrides["vite@*"]}\n  # kept\n`));
+  assert.ok(workspace.startsWith("# why\n") && workspace.endsWith("ws@>=8: ^8.1.0\n"));
+  assert.equal(run("--check").status, 0);
+});
+
+test("an edited shared file fails the check", () => {
+  run();
+  write("scripts/test-lock.sh", "echo mine\n");
+  const { status, stderr } = run("--check");
+  assert.equal(status, 1);
+  assert.match(stderr, /scripts\/test-lock\.sh: it differs/);
+});
+
+test("an exception with a reason holds a version and a file", () => {
+  run();
+  write("stack.json", JSON.stringify({ versions: { react: "18 until the port" }, files: { "scripts/test-lock.sh": "own lock" } }));
+  write("package.json", read("package.json").replace(/"react": "[^"]+"/, '"react": "18.0.0"'));
+  write("scripts/test-lock.sh", "echo mine\n");
+  assert.equal(run("--check").status, 0);
+  run();
+  assert.match(read("package.json"), /"react": "18\.0\.0"/);
+  assert.equal(read("scripts/test-lock.sh"), "echo mine\n");
+});
+
+test("an exception with no reason, or that excepts nothing, fails the check", () => {
+  run();
+  write("stack.json", JSON.stringify({ versions: { react: "", "left-pad": "gone" } }));
+  const { status, stderr } = run("--check");
+  assert.equal(status, 1);
+  assert.match(stderr, /react.*gives no reason/);
+  assert.match(stderr, /react matches stack again/);
+  assert.match(stderr, /left-pad is no shared version/);
+});
+
+test("a missing override is reported, never guessed at", () => {
+  write("pnpm-workspace.yaml", "overrides:\n  vite@*: old\n");
+  const { status, stderr } = run();
+  assert.equal(status, 1);
+  assert.match(stderr, /add `vitest@\*/);
+});
+
+test("workflows that pin two commits of stack fail before anything is fetched", () => {
+  run();
+  mkdirSync(path.join(project, ".github/workflows"), { recursive: true });
+  const uses = (commit) => `    uses: leomontigatti/stack/.github/workflows/x.yml@${commit.repeat(40)} # v0.1.0\n`;
+  write(".github/workflows/a.yml", uses("a"));
+  write(".github/workflows/b.yml", uses("b"));
+  assert.throws(
+    () => execFileSync(process.execPath, ["scripts/stack.mjs", "--check"], { cwd: project, stdio: "pipe", env: { ...process.env, STACK_DIR: "" } }),
+    /pin 2 commits/,
+  );
+});
+
+test("a bump stays in the major, on 0.x in the minor, and waits three days", () => {
+  const now = Date.parse("2026-01-10T00:00:00Z");
+  const old = "2026-01-01T00:00:00Z";
+  const times = { "1.2.0": old, "1.10.0": old, "1.11.0": "2026-01-08T00:00:00Z", "2.0.0": old, "1.12.0-beta.1": old };
+  assert.equal(newestAllowed("1.2.0", times, now), "1.10.0");
+  assert.equal(newestAllowed("0.3.1", { "0.3.2": old, "0.4.0": old }, now), "0.3.2");
+});

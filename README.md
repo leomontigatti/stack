@@ -1,2 +1,57 @@
 # stack
-Versions, scripts, lint rules and CI shared by sibling projects on one stack
+
+What sibling projects on the same stack (TanStack Start on Cloudflare Workers, Vite+, Drizzle)
+share, in one place and at one version: exact dependency versions, scripts, lint rules, TypeScript
+settings and CI. Each project pins a release of this repository by commit, so a change reaches it
+only through a PR of its own.
+
+| Here                               | What it is                                                                     |
+| ---------------------------------- | ------------------------------------------------------------------------------ |
+| `versions.json`                    | Node, pnpm, the Vite+ overrides and every shared dependency, each exact        |
+| `files/`                           | Files copied unchanged to the same path in each project                        |
+| `.github/workflows/project-*.yml`  | The CI each project calls                                                      |
+| `sync.mjs`                         | Brings a project in step, or lists where it differs (`--check`)                |
+| `bump.mjs`                         | Moves `versions.json` to the newest releases inside each major, three days old |
+
+A project uses only the dependencies it lists: `versions.json` sets their version, never adds one.
+
+## In a project
+
+```sh
+pnpm check:stack                 # does it match the release it pins? CI runs this first
+pnpm stack:sync --to v0.2.0      # move to a release: the pins, the versions and the files
+pnpm install
+```
+
+Both run `scripts/stack.mjs`, itself a shared file. The pin is the commit in
+`uses: leomontigatti/stack/…@<commit>`, so there is no second one to keep in step.
+
+## Exceptions
+
+A project that has to differ says so in its `stack.json`, with the reason:
+
+```json
+{
+  "versions": { "@cloudflare/vitest-plugin": "1.13 fails a test here; the issue that tracks it" },
+  "files": { "scripts/test-lock.sh": "why this project keeps its own" }
+}
+```
+
+The check fails on an exception with no reason, and on one that no longer excepts anything.
+
+## Changing it
+
+1. Edit here, or run `node bump.mjs` for the versions. Node, pnpm and the tools pinned in
+   `project-ci.yml` (gitleaks, zizmor, actionlint: version and checksum together) move by hand.
+2. `node --test 'test/*.test.mjs'`.
+3. Try it in a project before releasing: `STACK_DIR=<this checkout> pnpm stack:sync`, then
+   `pnpm install` and that project's own checks. The shared files' tests run there.
+4. Merge, tag (`v<major>.<minor>.<patch>`), then `pnpm stack:sync --to <tag>` in each project.
+
+## Adding a project
+
+Copy `files/scripts/stack.mjs`, `.github/workflows/` and the `package.json` scripts from a sibling
+project, run `pnpm stack:sync --to <latest release>`, and settle what `pnpm check:stack` still lists.
+The CI calls these scripts by name: `check`, `check:worker-types`, `check:migrations`,
+`check:dependency-audit`, `check:fallow`, `check:dupes`, `test:unit`, `test:workers`, `build` and
+`test:e2e`.

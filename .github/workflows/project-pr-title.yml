@@ -1,0 +1,38 @@
+# PR-title gate, called by each project's `pr-title.yml`. PRs are squash-merged, so the title
+# becomes the commit subject on `main`: a conventional commit written in English.
+# `scripts/check-pr-title.ts` is the whole rule; this file only feeds it the title.
+#
+# The caller runs it on `edited` too, so renaming a title re-runs the gate. No install: Node
+# alone runs the script.
+name: Project PR title
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  pr-title:
+    name: pr-title
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      # No install: the script imports only `node:` builtins, and the Node in
+      # `.nvmrc` strips its TypeScript types natively. `pnpm check:pr-title` runs it
+      # under `tsx` locally; this is the same file.
+      - uses: voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28 # v1.23.1
+        with:
+          node-version-file: .nvmrc
+          cache: false
+          run-install: false
+      - name: check:pr-title (conventional prefix, English subject)
+        env:
+          # Through the environment, never interpolated into `run:`: the title is
+          # attacker-controlled text, and `${{ … }}` inside a shell script is the
+          # `template-injection` zizmor fails on.
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: node scripts/check-pr-title.ts

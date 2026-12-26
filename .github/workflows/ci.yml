@@ -1,0 +1,75 @@
+# Stack's own CI: the sync's tests, and zizmor and actionlint over the workflows here, the
+# reusable ones included. A project runs the shared files' own tests in its suite.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || 'pr' }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28 # v1.23.1
+        with:
+          node-version-file: .nvmrc
+          cache: false
+          run-install: false
+      - run: node --test 'test/*.test.mjs'
+
+  # Every workflow in `.github/workflows/` goes through zizmor (Actions security
+  # posture: pin freshness, trigger safety, permissions, template injection) and
+  # actionlint (syntax, expressions, shellcheck over `run:` blocks). zizmor also
+  # reads `.github/dependabot.yml` for its cooldown.
+  # No `paths:` filter: like `checks` it must report on every PR to be a required
+  # context, and it costs seconds of runner time.
+  # Online audits are on, which needs a token: `known-vulnerable-actions`,
+  # `impostor-commit` and `ref-version-mismatch` are how the SHA pins stay honest.
+  # `github.token` is read-only here and is used for nothing else.
+  # Both tools are version-pinned; a release of stack moves them.
+  actions-gate:
+    name: actions-gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: zizmor (Actions security posture, pin freshness)
+        env:
+          # Online audits; read-only, and scoped to this run.
+          GH_TOKEN: ${{ github.token }}
+        # `pipx run`, not `uvx`: `pipx` is preinstalled on `ubuntu-latest` and `uv` is
+        # not, so `uvx` would exit 127 before auditing anything.
+        run: pipx run zizmor==1.33.1 --format plain .github/workflows/ .github/dependabot.yml
+      - name: actionlint (workflow syntax and expressions)
+        env:
+          # actionlint runs shellcheck over every `run:` block. Only `warning` and above
+          # is actionable here; at `info`/`style` the gate is a wall of SC2016 findings
+          # on correct `jq '...'` filters.
+          SHELLCHECK_OPTS: --severity=warning
+          # Version and checksum are one pin: the checksum comes from
+          # `actionlint_<version>_checksums.txt` on the release page.
+          ACTIONLINT_VERSION: 1.7.12
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 --connect-timeout 10 \
+            -o /tmp/actionlint.tar.gz \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          echo "${ACTIONLINT_SHA256}  /tmp/actionlint.tar.gz" | sha256sum --check --strict -
+          tar -xzf /tmp/actionlint.tar.gz -C /tmp actionlint
+          /tmp/actionlint -color
