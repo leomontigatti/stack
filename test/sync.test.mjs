@@ -174,7 +174,7 @@ test("a file stack stopped sharing is reported, then removed, unless the project
   }
 });
 
-test("removed.json names every file that left `files/`, and none still there", () => {
+test("removed.json names the files that left `files/`, and no other", () => {
   const root = fileURLToPath(new URL("..", import.meta.url));
   const git = (...args) => spawnSync("git", args, { cwd: root, encoding: "utf8" }).stdout.trim();
   assert.equal(git("rev-parse", "--is-shallow-repository"), "false", "this test needs the whole history");
@@ -183,6 +183,6 @@ test("removed.json names every file that left `files/`, and none still there", (
     .split("\n")
     .filter((file) => file !== "" && !existsSync(path.join(root, file)))
     .map((file) => file.slice("files/".length));
-  assert.deepEqual([...new Set(left)].filter((file) => !removed.includes(file)), []);
-  assert.deepEqual(removed.filter((file) => existsSync(path.join(root, "files", file))), []);
+  // Both ways: a sync deletes what the list names, so it names nothing a project made itself.
+  assert.deepEqual(removed.toSorted(), [...new Set(left)].sort());
 });
