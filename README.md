@@ -50,7 +50,7 @@ The check fails on an exception with no reason, and on one that no longer except
 3. Try it in a project before releasing: `STACK_DIR=<this checkout> pnpm stack:sync`, then
    `pnpm install` and that project's own checks. The shared files' tests run there.
 4. Merge, then release (`gh release create v<major>.<minor>.<patch>`). A shared version that moves by
-   a major gets a release of its own, whose number moves by a major too, and
+   a major (on `0.x`, by a minor) gets a release of its own, whose number moves by a major too, and
    routine bumps get one that changes `versions.json` alone: that is the kind a project's weekly
    update may merge without its owner. Then `pnpm stack:sync --to <tag>` in each project.
 
