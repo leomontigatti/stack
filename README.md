@@ -59,6 +59,15 @@ does not know fails the check:
 `scripts/type-assertion-allowlist.json` is the project's too: `pnpm check:type-assertions --write`
 writes it from the tree, and `vite.config.ts` builds the lint override from it.
 
+`vite.config.ts` spreads the shared lint settings (`files/scripts/lint-rules.ts`): `sharedRules` into its
+rules, and an override each for `testRules` and `untypedRules`. It loads the plugins `scripts/oxlint-object-plugin.mjs`
+and `scripts/oxlint-tests-plugin.mjs`, and turns on itself what needs the project's own files:
+
+- `tests/mock-only-boundaries`, for the test code and `src/test-support/`, with the `modules` that own its system
+  boundaries: the only ones a test mocks.
+- `tests/no-bare-goto`, for `tests/e2e/`. A page there loads through `visit` (`tests/e2e/visit.test-support.ts`), which waits
+  for the `HydrationMark` that each top-level route draws.
+
 ## Changing it
 
 1. Edit here, or run `node bump.mjs` for the versions. Node, pnpm and the tools pinned in
