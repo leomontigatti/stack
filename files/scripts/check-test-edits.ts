@@ -375,14 +375,18 @@ function lostFileProblem(before: Version, after: Version | undefined): string {
 
 const sum = (numbers: number[]) => numbers.reduce((total, number) => total + number, 0);
 
-// What a file runs: its declarations, and a case more for each further row of a table.
-const casesRun = ({ cases, tableCases }: TestCount) => cases + sum(tableCases);
+// The cases compared: a file's declarations, and one more for each further row of a table,
+// a suite's too, however many tests the suite holds.
+const casesIn = ({ cases, tableCases }: TestCount) => cases + sum(tableCases);
 
 // The cases that may only have gone out of sight: a table on main given a name here stops
 // being counted, and which one it was is not known, so it is taken to be the largest.
 function casesOutOfSight(base: TestCount, head: TestCount): number {
-  const named = Math.max(0, head.uncountedTables - base.uncountedTables);
-  return sum(base.tableCases.toSorted((left, right) => right - left).slice(0, named));
+  const named = Math.min(
+    head.uncountedTables - base.uncountedTables,
+    base.tableCases.length - head.tableCases.length,
+  );
+  return sum(base.tableCases.toSorted((left, right) => right - left).slice(0, Math.max(0, named)));
 }
 
 function countProblems(before: Version | undefined, after: Version): string[] {
@@ -391,8 +395,8 @@ function countProblems(before: Version | undefined, after: Version): string[] {
   const base = before ? countTests(before.source) : noTests;
   const head = countTests(after.source);
   const fewer =
-    casesRun(head) + casesOutOfSight(base, head) < casesRun(base)
-      ? [`${where}: ${casesRun(base)} test cases on origin/main, ${casesRun(head)} here.`]
+    casesIn(head) + casesOutOfSight(base, head) < casesIn(base)
+      ? [`${where}: ${casesIn(base)} test cases on origin/main, ${casesIn(head)} here.`]
       : [];
   return [...fewer, ...weakenerProblems(where, base, head)];
 }

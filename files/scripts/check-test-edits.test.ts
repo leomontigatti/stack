@@ -60,6 +60,15 @@ describe("test-protection gate", () => {
     ).toHaveLength(1);
   });
 
+  test("reports a row removed from a table while a plain test takes a named one", () => {
+    const path = "src/reply.test.ts";
+    const before = `${twoRows}\nit("c", () => {});`;
+    const after = `${table('[[1, "a"]]')}\n${table("rows")}`;
+    expect(
+      testEditProblems([{ before: file(path, before), after: file(path, after) }]),
+    ).toHaveLength(1);
+  });
+
   test("passes a row moved to a test of its own, and a table written as plain tests", () => {
     passes(twoRows, `${table('[[1, "a"]]')}\nit("reads b, c", () => {});`);
     passes(twoRows, 'it("a", () => {});\nit("b", () => {});');
