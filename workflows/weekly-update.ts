@@ -95,7 +95,7 @@ const updateStack = Effect.fn(function* (week: string) {
     brief:
       `Bump the shared versions by ${STACK_DOC} § The week's release, every step, and stop once the PR ` +
       `is open: do not babysit, merge or release it; a later step does. The projects are ${projects}. ` +
-      `Return prUrl (null when nothing moved), moved (each "<name> <from> → <to>", and the release step 0 made), leftOut (each ` +
+      `Return prUrl (null when nothing moved), moved (each "<name> <from> → <to>"), leftOut (each ` +
       `version step 3 left out, with what breaks and its issue), and waiting (each major, tool and ` +
       `Dependabot PR of step 5, with its URL). ${UNATTENDED}`,
   });
