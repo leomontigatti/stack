@@ -1,4 +1,5 @@
-// The weekly update of stack and of every project that follows it, as one T3 Labs workflow.
+// The weekly update of stack, of every project that follows it and of those that keep their own
+// versions, as one T3 Labs workflow.
 // Linked at ~/.t3/workflows/weekly-update.ts. The procedures are docs/weekly-update.md here and, in
 // each project, docs/agents/dependency-updates.md: this file only orders their steps and
 // checkpoints them.
@@ -13,7 +14,10 @@ const { workflow, step, agent, skip, title, tags, every, store, pullRequests, Ti
 
 const HOME = homedir();
 const STACK = `${HOME}/.t3/projects/stack`;
+// Projects that follow stack: its bump is tried in each before its release.
 const PROJECTS = ["ringmaster", "clockwerk", "mirana"];
+// Projects that keep their own versions, by a dependency-updates.md of their own.
+const OWN_VERSIONS = ["underthing"];
 const STACK_DOC = "docs/weekly-update.md";
 const DOC = "docs/agents/dependency-updates.md";
 const UNATTENDED =
@@ -135,10 +139,10 @@ const updateProject = Effect.fn(function* (name: string, week: string) {
       `is open: do not babysit or merge it, and open none of the other PRs; later steps do that. ` +
       `Return prUrl (null when nothing differs from origin/main), moved (each "<name> <from> → <to>"), ` +
       `heldBack (each package and pin held back, with why and its issue, and each one an open PR already ` +
-      `moves, stack included, with that PR's URL), auditFindings, stackRelease (the release step 1 or 7 ` +
-      `left waiting for its own PR, or null, also when an open PR moves to it), ownPrs (each package ` +
-      `step 9 found waiting for a PR of its own; packages that move together are one entry), and majors: ` +
-      `every other major step 9 found, with its issue URL and whether that issue already links an open ` +
+      `moves, stack included, with that PR's URL), auditFindings, stackRelease (a release of ` +
+      `stack left waiting for its own PR, or null, also when an open PR moves to it), ownPrs (each package ` +
+      `found waiting for a PR of its own; packages that move together are one entry), and majors: ` +
+      `every other major waiting, with its issue URL and whether that issue already links an open ` +
       `PR. ${UNATTENDED}`,
   });
   if (update.outcome !== "done") {
@@ -185,7 +189,7 @@ const updateProject = Effect.fn(function* (name: string, week: string) {
     const landed = yield* settle(
       { step: name, what: "the week's PR", prUrl: weekPr, note: "", thread: update.thread },
       `Merge it once it meets every condition of the shared merge grant AGENTS.md names and every limit ` +
-        `of ${DOC} § The week's PR, step 11; one that fails a line stays ready for the owner.`,
+        `${DOC} § The week's PR puts on it; one that fails a line stays ready for the owner.`,
     );
     // Every PR below branches from the week's `main`.
     if (!landed) {
@@ -289,7 +293,7 @@ workflow(
     // stack first, so every project takes the same release in the same run.
     const stack = yield* updateStack(claim.week);
     const projects = [];
-    for (const name of PROJECTS) projects.push(yield* updateProject(name, claim.week));
+    for (const name of [...PROJECTS, ...OWN_VERSIONS]) projects.push(yield* updateProject(name, claim.week));
     return { week: claim.week, stack, projects };
   }),
 );
