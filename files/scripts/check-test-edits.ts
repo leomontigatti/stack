@@ -7,9 +7,9 @@ import { fileURLToPath } from "node:url";
 //
 // A PR must not get green by deleting or weakening the tests main already has. This
 // check compares what is staged (in CI, the checkout) with its merge base on
-// `origin/main` and fails when a test file there is gone, holds fewer test cases or
-// fewer rows in the tables written inside `it.each(…)`, or gained a skip, an `only`, a `todo`, an expected failure or a condition on
-// whether it runs. Renames are followed, so a moved file is judged against its old
+// `origin/main` and fails when a test file there is gone, holds fewer test cases
+// (each row of a table written inside `it.each(…)` is one), or gained a skip, an `only`, a
+// `todo`, an expected failure or a condition on whether it runs. Renames are followed, so a moved file is judged against its old
 // path. What a test asserts is not read: a weakened assertion passes, which is accepted.
 //
 // The override is the `allow-test-edits` label on the PR, which only the owner adds; the
@@ -243,9 +243,10 @@ function skipGroup(texts: string[], at: number): number {
 
 export type TestCount = {
   cases: number;
-  /** The tables written as an array inside `each(…)` or `for(…)`, and the rows of them all. */
-  tables: number;
-  rows: number;
+  /** For each table written as an array inside `each(…)` or `for(…)`, its rows after the first. */
+  tableCases: number[];
+  /** The tables given by name or as a template, whose rows are not counted. */
+  uncountedTables: number;
   weakeners: Record<string, number>;
 };
 
@@ -333,8 +334,8 @@ export function countTests(source: string): TestCount {
   const names = caseNames(tokens);
   const count: TestCount = {
     cases: 0,
-    tables: 0,
-    rows: 0,
+    tableCases: [],
+    uncountedTables: 0,
     weakeners: Object.fromEntries(weakeners.map((weakener) => [weakener, 0])),
   };
   tokens.forEach((token, start) => {
@@ -342,10 +343,8 @@ export function countTests(source: string): TestCount {
     if (!declaration) return;
     const { members, table } = declaration;
     if (names.has(token.text) && !members.includes("describe")) count.cases += 1;
-    if (table) {
-      count.tables += 1;
-      count.rows += rowsOf(table);
-    }
+    if (table) count.tableCases.push(rowsOf(table) - 1);
+    else if (members.some((member) => tableMembers.has(member))) count.uncountedTables += 1;
     for (const member of members.filter((name) => name in count.weakeners)) {
       count.weakeners[member] = (count.weakeners[member] ?? 0) + 1;
     }
@@ -358,7 +357,7 @@ type Version = { path: string; source: string };
 /** One file this branch changed: its version at the merge base and its version here. */
 export type TestFileChange = { before?: Version; after?: Version };
 
-const noTests: TestCount = { cases: 0, tables: 0, rows: 0, weakeners: {} };
+const noTests: TestCount = { cases: 0, tableCases: [], uncountedTables: 0, weakeners: {} };
 
 function weakenerProblems(where: string, base: TestCount, head: TestCount): string[] {
   return weakeners.flatMap((weakener) => {
@@ -374,21 +373,28 @@ function lostFileProblem(before: Version, after: Version | undefined): string {
     : `${before.path}: on origin/main, deleted here.`;
 }
 
+const sum = (numbers: number[]) => numbers.reduce((total, number) => total + number, 0);
+
+// What a file runs: its declarations, and a case more for each further row of a table.
+const casesRun = ({ cases, tableCases }: TestCount) => cases + sum(tableCases);
+
+// The cases that may only have gone out of sight: a table on main given a name here stops
+// being counted, and which one it was is not known, so it is taken to be the largest.
+function casesOutOfSight(base: TestCount, head: TestCount): number {
+  const named = Math.max(0, head.uncountedTables - base.uncountedTables);
+  return sum(base.tableCases.toSorted((left, right) => right - left).slice(0, named));
+}
+
 function countProblems(before: Version | undefined, after: Version): string[] {
   const renamed = before !== undefined && before.path !== after.path;
   const where = renamed ? `${after.path} (was ${before.path})` : after.path;
   const base = before ? countTests(before.source) : noTests;
   const head = countTests(after.source);
   const fewer =
-    head.cases < base.cases
-      ? [`${where}: ${base.cases} test cases on origin/main, ${head.cases} here.`]
+    casesRun(head) + casesOutOfSight(base, head) < casesRun(base)
+      ? [`${where}: ${casesRun(base)} test cases on origin/main, ${casesRun(head)} here.`]
       : [];
-  // With fewer tables, a table was named or its rows became cases: the rows are not lost.
-  const shorter =
-    head.tables >= base.tables && head.rows < base.rows
-      ? [`${where}: ${base.rows} table rows on origin/main, ${head.rows} here.`]
-      : [];
-  return [...fewer, ...shorter, ...weakenerProblems(where, base, head)];
+  return [...fewer, ...weakenerProblems(where, base, head)];
 }
 
 function changeProblems({ before, after }: TestFileChange): string[] {

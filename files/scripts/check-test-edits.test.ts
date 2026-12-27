@@ -40,7 +40,29 @@ describe("test-protection gate", () => {
     const path = "src/reply.test.ts";
     expect(
       testEditProblems([{ before: file(path, twoRows), after: file(path, table('[[1, "a"]]')) }]),
-    ).toEqual(["src/reply.test.ts: 2 table rows on origin/main, 1 here."]);
+    ).toEqual(["src/reply.test.ts: 2 test cases on origin/main, 1 here."]);
+  });
+
+  test("reports the case lost when a table becomes one plain test", () => {
+    const path = "src/reply.test.ts";
+    expect(
+      testEditProblems([{ before: file(path, twoRows), after: file(path, 'it("a", () => {});') }]),
+    ).toEqual(["src/reply.test.ts: 2 test cases on origin/main, 1 here."]);
+  });
+
+  test("reports a row removed from one table while another is given a name", () => {
+    const path = "src/reply.test.ts";
+    const after = `${table("rows")}\n${table('[[1, "a"]]')}`;
+    expect(
+      testEditProblems([
+        { before: file(path, `${twoRows}\n${twoRows}`), after: file(path, after) },
+      ]),
+    ).toHaveLength(1);
+  });
+
+  test("passes a row moved to a test of its own, and a table written as plain tests", () => {
+    passes(twoRows, `${table('[[1, "a"]]')}\nit("reads b, c", () => {});`);
+    passes(twoRows, 'it("a", () => {});\nit("b", () => {});');
   });
 
   test("passes a table that gained a row, a trailing comma or other line breaks", () => {
