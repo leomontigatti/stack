@@ -142,6 +142,17 @@ test("a bump leaves an unpublished version for the newest one npm still has", ()
   assert.equal(newestAllowed("1.3.0", { "2.0.0": old }, now), undefined);
 });
 
+test("a check refuses a release to move to", () => {
+  const script = fileURLToPath(new URL("../files/scripts/stack.mjs", import.meta.url));
+  const { status, stderr } = spawnSync(process.execPath, [script, "--check", "--to", "v0.1.0"], {
+    cwd: project,
+    encoding: "utf8",
+    env: { ...process.env, STACK_DIR: fileURLToPath(new URL("..", import.meta.url)) },
+  });
+  assert.equal(status, 1);
+  assert.match(stderr, /takes no --to/);
+});
+
 test("a file stack stopped sharing is reported, then removed, unless the project keeps it with a reason", () => {
   const stack = mkdtempSync(path.join(tmpdir(), "stack-copy-"));
   try {

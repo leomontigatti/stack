@@ -13,15 +13,43 @@ const twoCases = `describe("replying", () => {
 `;
 
 describe("test-protection gate", () => {
-  test("passes an added test, an edited body and a new test file", () => {
+  const passes = (before: string, after: string) => {
     const path = "src/reply.test.ts";
-    const edited = twoCases.replace("{});", "{ expect(1).toBe(1); });");
+    expect(testEditProblems([{ before: file(path, before), after: file(path, after) }])).toEqual(
+      [],
+    );
+  };
+
+  test("passes a test added to a file on main", () => {
+    passes(twoCases, `${twoCases}it("c", () => {});`);
+  });
+
+  test("passes a test whose body changed", () => {
+    passes(twoCases, twoCases.replace("{});", "{ expect(1).toBe(1); });"));
+  });
+
+  test("passes a new test file", () => {
+    const after = file("src/inbox.test.tsx", 'test("shows the inbox", () => {});');
+    expect(testEditProblems([{ after }])).toEqual([]);
+  });
+
+  const table = (rows: string) => `it.each<[number, string]>(${rows})("reads %s", () => {});`;
+  const twoRows = table('[[1, "a"], [2, "b, c"]]');
+
+  test("reports a row removed from a test's table", () => {
+    const path = "src/reply.test.ts";
     expect(
-      testEditProblems([
-        { before: file(path, twoCases), after: file(path, `${edited}it("c", () => {});`) },
-        { after: file("src/inbox.test.tsx", 'test("shows the inbox", () => {});') },
-      ]),
-    ).toEqual([]);
+      testEditProblems([{ before: file(path, twoRows), after: file(path, table('[[1, "a"]]')) }]),
+    ).toEqual(["src/reply.test.ts: 2 table rows on origin/main, 1 here."]);
+  });
+
+  test("passes a table that gained a row, a trailing comma or other line breaks", () => {
+    passes(twoRows, table('[\n[1, "a"],\n[2, "b, c"],\n]'));
+    passes(twoRows, table('[[1, "a"], [2, "b"], [3, "c"]]'));
+  });
+
+  test("passes a table given a name", () => {
+    passes(twoRows, table("rows"));
   });
 
   test("reports a deleted test file, unit, Workers or e2e, and not a deleted helper", () => {
@@ -104,19 +132,25 @@ describe("test-protection gate", () => {
 });
 
 describe("counting test cases", () => {
-  test("counts a parametrised declaration once, and hooks, steps and regex tests not at all", () => {
+  test("counts a parametrised declaration once", () => {
     const source = [
       'test.each([[1], [2]])("adds %i", (n) => {});',
       "it.concurrent.each`",
       "  a | b",
       "  ${1} | ${2}",
       '`("adds $a", () => {});',
+    ].join("\n");
+    expect(countTests(source).cases).toBe(2);
+  });
+
+  test("counts no hook, step, group or regular expression's `test`", () => {
+    const source = [
       "test.beforeEach(() => {});",
-      'test("steps", async () => { await test.step("one", () => {}); });',
+      'await test.step("one", () => {});',
       'test.describe("group", () => { test.use({}); });',
       "if (/^it\\(/.test(name)) found.test(name);",
     ].join("\n");
-    expect(countTests(source).cases).toBe(3);
+    expect(countTests(source).cases).toBe(0);
   });
 
   test("counts a declaration with type arguments, and one under a playwright alias", () => {
