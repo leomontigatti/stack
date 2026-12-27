@@ -40,6 +40,25 @@ A project that has to differ says so in its `stack.json`, with the reason:
 
 The check fails on an exception with no reason, and on one that no longer excepts anything.
 
+## What a project tells the shared checks
+
+`scripts/checks.json` is the project's own. It says where the migrations are, and what each check
+leaves out here, with the reason; `files/scripts/check-settings.ts` describes every key, and a key it
+does not know fails the check:
+
+```json
+{
+  "migrations": [
+    { "directory": "src/organization/migrations", "generate": "pnpm organization:generate" }
+  ],
+  "commentLanguage": { "notSpanish": { "personal": "an English word too" } },
+  "fileTokens": { "exemptSources": { "src/components/ui": "shadcn's components, copied in whole" } }
+}
+```
+
+`scripts/type-assertion-allowlist.json` is the project's too: `pnpm check:type-assertions --write`
+writes it from the tree, and `vite.config.ts` builds the lint override from it.
+
 ## Changing it
 
 1. Edit here, or run `node bump.mjs` for the versions. Node, pnpm and the tools pinned in
@@ -57,9 +76,11 @@ The check fails on an exception with no reason, and on one that no longer except
 ## Adding a project
 
 Copy `files/scripts/stack.mjs`, `.github/workflows/` and the `package.json` scripts from a sibling
-project, run `pnpm stack:sync --to <latest release>`, and settle what `pnpm check:stack` still lists.
+project, write its `scripts/checks.json`, run `pnpm stack:sync --to <latest release>`, and settle what
+`pnpm check:stack` still lists.
 Settings every worktree's `.env.local` starts with, beyond its port, go in a committed `worktree.env`.
 The project's own checks go in the `extra-checks` input of `project-ci.yml`, which runs them with
-`AGENT_WORKFLOW_DIR` set. The CI calls these scripts by name: `check`, `check:worker-types`, `check:migrations`,
-`check:dependency-audit`, `check:fallow`, `check:dupes`, `test:unit`, `test:workers`, `build` and
-`test:e2e`.
+`AGENT_WORKFLOW_DIR` set. The CI calls these scripts by name: `check`, `check:worker-types`,
+`check:migrations`, `check:comment-language`, `check:file-tokens`, `check:type-assertions`,
+`check:labels`, `check:dependency-audit`, `check:fallow`, `check:dupes`, `test:unit`,
+`test:workers`, `build` and `test:e2e`.

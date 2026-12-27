@@ -7,8 +7,8 @@
 # Its checks then read `ci / checks`, `ci / e2e` and `ci / actions-gate`, the names branch
 # protection asks for. The project's workflow sets the events, `permissions` and `concurrency`.
 #   - checks      : secrets scan, the project in step with stack, format, lint and types,
-#                   migrations, dependency audit, fallow, unit and Workers tests, and the
-#                   production build.
+#                   migrations, code language, file sizes, type assertions, labels, dependency
+#                   audit, fallow, unit and Workers tests, and the production build.
 #   - e2e         : the browser suite, in the Chromium of the project's own Playwright.
 #   - actions-gate: zizmor and actionlint over the project's workflows.
 name: Project CI
@@ -116,10 +116,13 @@ jobs:
       # Migrations on main are never edited: every `.sql` on origin/main is unchanged
       # and the journal only appends (docs/agents/coding-standards.md).
       - run: pnpm check:migrations
-      # A project's own check may read the shared workflow's labels, which a machine has at
+      # What each leaves out in this project is in its `scripts/checks.json`.
+      - run: pnpm check:comment-language
+      - run: pnpm check:file-tokens
+      - run: pnpm check:type-assertions
+      # The labels check reads the shared workflow's labels, which a machine has at
       # `~/.agents/workflow`: CI gets the version `review-record` pins, so no second pin drifts.
       - name: check out the shared workflow at review-record's pin
-        if: inputs.extra-checks != ''
         run: |
           set -euo pipefail
           sha=$(grep -oE 'agent-workflow/actions/review-record@[0-9a-f]{40}' .github/workflows/review-record.yml | cut -d@ -f2)
@@ -127,6 +130,7 @@ jobs:
           git -C "$RUNNER_TEMP/agent-workflow" fetch -q --depth 1 https://github.com/leomontigatti/agent-workflow "$sha"
           git -C "$RUNNER_TEMP/agent-workflow" checkout -q FETCH_HEAD
           echo "AGENT_WORKFLOW_DIR=$RUNNER_TEMP/agent-workflow" >> "$GITHUB_ENV"
+      - run: pnpm check:labels
       # Through the environment, never interpolated into `run:` (zizmor `template-injection`).
       - name: the project's own checks
         if: inputs.extra-checks != ''
