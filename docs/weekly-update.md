@@ -10,6 +10,9 @@ is its procedure for stack; each project's is the shared `docs/agents/dependency
 A **major** is a higher first number, or, on `0.x`, a higher second one. The **projects** are the ones
 the workflow lists; their main checkouts are `~/.t3/projects/<name>`.
 
+0. **Finish an earlier release**: when `origin/main` is ahead of the newest release by `versions.json`
+   alone, with no version moved by a major, an earlier run merged its bump and failed to release it.
+   Release `origin/main` now, as § Merging and releasing it says.
 1. **Bump**: from `origin/main`, `node bump.mjs`. It moves `versions.json` inside each major, to
    releases at least three days old, and prints what moved and which majors wait. When an override
    moved by a major (Vite+ can bring a new Vite), put `vite-plus` and the overrides back, and list it
@@ -49,11 +52,13 @@ fails leaves the PR ready for the owner, and the agent says which:
 - the last try of step 3 passed in every project, on the versions in the PR;
 - every check on the head commit passed, the review left no open finding or **ask**, and it merges
   clean (`gh pr merge <n> --squash --match-head-commit <head sha>`);
-- `git diff <newest release>..origin/main` was empty before the merge, so the release holds this
-  bump and nothing the owner merged but has not released.
+- `git diff <newest release> origin/main` is empty before the merge: nothing the owner merged waits
+  for a release.
 
-Then `gh release create v<next patch> --target <the merge commit's full sha>`, its notes what moved.
-The projects take it in the same run, each through its own week's PR and CI.
+Once merged, read `git diff <newest release> <the merge commit>`: the owner can have merged something
+in between. When it is `versions.json` alone, with no major,
+`gh release create v<next patch> --target <the merge commit's full sha>`, its notes what moved.
+Otherwise the release is the owner's: say what else it would carry. The projects take it in the same run, each through its own week's PR and CI.
 
 ## The workflow
 

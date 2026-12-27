@@ -77,8 +77,8 @@ const worktreeOf = (project: string) => ({
   runtimeMode: "full-access" as const,
 });
 
-// GitHub decides whether a PR merged: what branches next must start after it, and an agent that
-// failed may have merged first.
+// GitHub decides whether a PR merged, whatever its agent reports: what branches next must start
+// after it.
 const isMerged = (name: string, project: string, url: string, reported: boolean) =>
   Effect.map(
     pullRequests.wait(name, { project, url }, { until: "merged", timeout: reported ? "15 minutes" : "2 minutes" }),
@@ -95,7 +95,7 @@ const updateStack = Effect.fn(function* (week: string) {
     brief:
       `Bump the shared versions by ${STACK_DOC} § The week's release, every step, and stop once the PR ` +
       `is open: do not babysit, merge or release it; a later step does. The projects are ${projects}. ` +
-      `Return prUrl (null when nothing moved), moved (each "<name> <from> → <to>"), leftOut (each ` +
+      `Return prUrl (null when nothing moved), moved (each "<name> <from> → <to>", and the release step 0 made), leftOut (each ` +
       `version step 3 left out, with what breaks and its issue), and waiting (each major, tool and ` +
       `Dependabot PR of step 5, with its URL). ${UNATTENDED}`,
   });
@@ -112,11 +112,11 @@ const updateStack = Effect.fn(function* (week: string) {
       `See ${prUrl} through CI and review by the babysit-pr skill. Then merge and release it when every ` +
       `line of ${STACK_DOC} § Merging and releasing it holds: check each one. Otherwise leave it ready ` +
       `for the owner. ${WAITING}Submit { merged, release, note }: release is the tag you made, or null; ` +
-      `note says which line fails, or what blocks it. ${UNATTENDED}`,
+      `note says which line fails, or what blocks the merge or the release. ${UNATTENDED}`,
   });
   return babysat.outcome === "done"
-    ? { ...found, prUrl, release: babysat.value.release, note: babysat.value.note }
-    : { ...found, prUrl, release: null, note: `babysit failed: ${babysat.reason}` };
+    ? { ...found, prUrl, ...babysat.value }
+    : { ...found, prUrl, merged: null, release: null, note: `babysit failed: ${babysat.reason}` };
 });
 
 const updateProject = Effect.fn(function* (name: string, week: string) {
@@ -172,7 +172,7 @@ const updateProject = Effect.fn(function* (name: string, week: string) {
     const reported = done && babysat.value.merged;
     const outcome = done ? babysat.value.note : `babysit failed: ${babysat.reason}`;
     const entry = { what: pr.what, prUrl: pr.prUrl, note: [pr.note, outcome].filter(Boolean).join(" · ") };
-    if ((!done || reported) && (yield* isMerged(`${pr.step}-merged`, project, pr.prUrl, reported))) {
+    if (yield* isMerged(`${pr.step}-merged`, project, pr.prUrl, reported)) {
       merged.push(entry);
       return true;
     }
