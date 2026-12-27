@@ -65,6 +65,9 @@ and `scripts/oxlint-tests-plugin.mjs`, and turns on itself what needs the projec
 
 - `tests/mock-only-boundaries`, for the test code and `src/test-support/`, with the `modules` that own its system
   boundaries: the only ones a test mocks.
+- `uiRules` over the whole tree, with `copiedUiRules` over `copiedUiFiles` and `ruleSourceRules` over
+  `ruleSourceFiles`. They need the `ui` plugin: `scripts/oxlint-ui-rules.mjs` itself, or a project's own that
+  spreads its `sharedUiRules`.
 - `tests/no-bare-goto`, for `tests/e2e/`. A page there loads through `visit` (`tests/e2e/visit.test-support.ts`), which waits
   for the `HydrationMark` that each top-level route draws.
 
