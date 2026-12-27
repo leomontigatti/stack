@@ -22,17 +22,24 @@ const internalMocks = (...files: string[]) =>
 const bareGotos = (...files: string[]) =>
   probes.lint(...files).filter((d) => d.code === "tests(no-bare-goto)");
 
-// The project's own tests that mock a module.
-const filesThatMock = () =>
-  spawnSync(
+// The project's own test code that mocks a module. `git grep` exits 1 when there is none.
+function filesThatMock(): string[] {
+  const found = spawnSync(
     "git",
-    ["grep", "-lE", "^vi\\.(mock|doMock)\\(", "--", "src/*.test.ts", "src/*.test.tsx"],
-    {
-      encoding: "utf8",
-    },
-  )
-    .stdout.split("\n")
-    .filter(Boolean);
+    [
+      "grep",
+      "-lE",
+      "vi\\.(mock|doMock)\\(",
+      "--",
+      "src/*.test.ts",
+      "src/*.test.tsx",
+      "src/*.test-support.ts",
+    ],
+    { encoding: "utf8" },
+  );
+  if (found.status !== 0 && found.status !== 1) throw new Error(found.stderr);
+  return found.stdout.split("\n").filter(Boolean);
+}
 
 // Each finding's line is the line its marker comment ends.
 const markedLines = (source: string) =>
