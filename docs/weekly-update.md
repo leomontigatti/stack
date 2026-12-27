@@ -1,14 +1,15 @@
 # The weekly update
 
 One T3 Labs workflow, [`workflows/weekly-update.ts`](../workflows/weekly-update.ts), moves stack and
-then every project that follows it, so all of them get the same versions in the same week. This file
+then every project that follows it, so all of them get the same versions in the same week. Last come the
+projects that keep their own versions, each by a `docs/agents/dependency-updates.md` of its own. This file
 is its procedure for stack; each project's is the shared `docs/agents/dependency-updates.md`
 ([source](../files/docs/agents/dependency-updates.md)).
 
 ## The week's release
 
 A **major** is a higher first number, or, on `0.x`, a higher second one. The **projects** are the ones
-the workflow lists; their main checkouts are `~/.t3/projects/<name>`.
+the workflow lists in `PROJECTS`; their main checkouts are `~/.t3/projects/<name>`.
 
 1. **Bump**: from `origin/main`, `node bump.mjs`. It moves `versions.json` inside each major, to
    releases at least three days old, and prints what moved and which majors wait. When an override
@@ -77,5 +78,8 @@ same run, each through its own week's PR and CI.
   a project whose week's PR does not merge gets no other PR that week, since those branch from it.
 - **Result**: per project, what moved, what was held back, the audit's findings, what merged and
   what waits for the owner. `t3 workflow list`, then `t3 workflow show <run>`.
-- **A new project** joins by its name in `PROJECTS`, once it follows a release of stack and has a
+- **A project off stack** joins by its name in `OWN_VERSIONS`, once its own
+  `docs/agents/dependency-updates.md` has the sections the workflow's briefs name: § The week's PR,
+  § A major's PR and § Kept for the owner.
+- **A new project** on stack joins by its name in `PROJECTS`, once it follows a release of stack and has a
   `docs/agents/dependencies.md`.
