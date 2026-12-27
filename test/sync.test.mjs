@@ -6,7 +6,7 @@ import path from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { newestAllowed } from "../bump.mjs";
+import { newestAllowed, waitingMajor } from "../bump.mjs";
 
 const sync = fileURLToPath(new URL("../sync.mjs", import.meta.url));
 const versions = JSON.parse(readFileSync(new URL("../versions.json", import.meta.url), "utf8"));
@@ -140,6 +140,16 @@ test("a bump leaves an unpublished version for the newest one npm still has", ()
   const old = "2026-01-01T00:00:00Z";
   assert.equal(newestAllowed("1.3.0", { "1.1.0": old, "1.2.0": old }, now), "1.2.0");
   assert.equal(newestAllowed("1.3.0", { "2.0.0": old }, now), undefined);
+});
+
+test("a major waits once it is three days old, on 0.x a minor, and an older line never does", () => {
+  const now = Date.parse("2026-01-10T00:00:00Z");
+  const old = "2026-01-01T00:00:00Z";
+  assert.equal(waitingMajor("1.2.0", "2.0.0", { "2.0.0": old }, now), "2.0.0");
+  assert.equal(waitingMajor("1.2.0", "2.0.0", { "2.0.0": "2026-01-08T00:00:00Z" }, now), undefined);
+  assert.equal(waitingMajor("0.3.1", "0.4.0", { "0.4.0": old }, now), "0.4.0");
+  assert.equal(waitingMajor("1.2.0", "1.10.0", { "1.10.0": old }, now), undefined);
+  assert.equal(waitingMajor("2.0.0", "1.9.0", { "1.9.0": old }, now), undefined);
 });
 
 test("a check refuses a release to move to", () => {

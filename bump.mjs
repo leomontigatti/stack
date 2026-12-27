@@ -5,8 +5,8 @@ import { fileURLToPath } from "node:url";
 
 // Moves `versions.json` to the newest release of each package that stays inside its major
 // (its minor, on `0.x`) and is at least three days old, the window the projects'
-// `minimumReleaseAge` sets. Vite and Vitest follow the copies Vite+ bundles. Node and pnpm
-// move by hand.
+// `minimumReleaseAge` sets. Node and pnpm move the same way, and Vite and Vitest follow the
+// copies Vite+ bundles. It also prints each major that waits, which moves by hand.
 //
 //   node bump.mjs
 
@@ -47,11 +47,40 @@ export function newestAllowed(current, times, now) {
     .at(-1);
 }
 
-/** @param {string} name */
-async function registry(name) {
-  const response = await fetch(`https://registry.npmjs.org/${name.replace("/", "%2F")}`);
-  if (!response.ok) throw new Error(`npm answered ${response.status} for ${name}.`);
+/**
+ * `latest` when it is a major above `current` (a minor, on `0.x`) and old enough.
+ *
+ * @param {string} current
+ * @param {string | undefined} latest the version npm tags `latest`
+ * @param {Record<string, string>} times
+ * @param {number} now
+ * @returns {string | undefined}
+ */
+export function waitingMajor(current, latest, times, now) {
+  if (latest === undefined || sameLine(current, latest) || compare(latest, current) <= 0) return undefined;
+  return now - Date.parse(times[latest] ?? "") >= minimumAge ? latest : undefined;
+}
+
+/** @param {string} url */
+async function json(url) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`${url} answered ${response.status}.`);
   return response.json();
+}
+
+/** @param {string} name */
+async function published(name) {
+  const { time, versions, "dist-tags": tags } = await json(`https://registry.npmjs.org/${name.replace("/", "%2F")}`);
+  // `time` keeps unpublished versions, which cannot be installed.
+  const times = Object.fromEntries(Object.entries(time).filter(([version]) => version in versions));
+  return { times, versions, latest: tags.latest };
+}
+
+async function nodeReleases() {
+  /** @type {{ version: string, date: string, lts: string | false }[]} */
+  const releases = await json("https://nodejs.org/dist/index.json");
+  const times = Object.fromEntries(releases.map(({ version, date }) => [version.slice(1), date]));
+  return { times, versions: {}, latest: releases.find(({ lts }) => lts !== false)?.version.slice(1) };
 }
 
 async function main() {
@@ -59,18 +88,25 @@ async function main() {
   const versions = JSON.parse(readFileSync(file, "utf8"));
   const now = Date.now();
   const names = Object.keys(versions.dependencies);
-  const packages = await Promise.all(names.map(registry));
-  names.forEach((name, index) => {
-    const current = versions.dependencies[name];
-    const { time, versions: published } = packages[index];
-    // `time` keeps unpublished versions, which cannot be installed.
-    const times = Object.fromEntries(Object.entries(time).filter(([version]) => version in published));
+  const [node, pnpm, ...packages] = await Promise.all([nodeReleases(), published("pnpm"), ...names.map(published)]);
+
+  /** @param {string} name @param {string} current @param {{ times: Record<string, string>, latest?: string }} release */
+  const move = (name, current, { times, latest }) => {
     const next = newestAllowed(current, times, now);
-    if (next === undefined) throw new Error(`npm no longer has ${name} ${current}, nor a release to replace it.`);
+    if (next === undefined) throw new Error(`${name} ${current} is gone, and there is no release to replace it.`);
     if (next !== current) console.log(`${name}: ${current} to ${next}`);
+    const major = waitingMajor(next, latest, times, now);
+    if (major !== undefined) console.log(`${name}: ${major} waits, a major above ${next}`);
+    return next;
+  };
+
+  versions.node = move("node", versions.node, node);
+  versions.packageManager = `pnpm@${move("pnpm", versions.packageManager.replace("pnpm@", ""), pnpm)}`;
+  names.forEach((name, index) => {
+    const next = move(name, versions.dependencies[name], packages[index]);
     versions.dependencies[name] = next;
     if (name !== "vite-plus") return;
-    const { vite, vitest } = published[next].dependencies;
+    const { vite, vitest } = packages[index].versions[next].dependencies;
     versions.overrides = { "vite@*": vite, "vitest@*": vitest };
   });
   writeFileSync(file, `${JSON.stringify(versions, null, 2)}\n`);

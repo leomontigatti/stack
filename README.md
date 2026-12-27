@@ -13,6 +13,7 @@ only through a PR of its own.
 | `.github/workflows/project-*.yml`  | The CI each project calls                                                      |
 | `sync.mjs`                         | Brings a project in step, or lists where it differs (`--check`)                |
 | `bump.mjs`                         | Moves `versions.json` to the newest releases inside each major, three days old |
+| `workflows/weekly-update.ts`       | The weekly run that does it, here and then in each project ([how](docs/weekly-update.md)) |
 
 A project uses only the dependencies it lists: `versions.json` sets their version, never adds one.
 
@@ -71,11 +72,19 @@ and `scripts/oxlint-tests-plugin.mjs`, and turns on itself what needs the projec
 - `tests/no-bare-goto`, for `tests/e2e/`. A page there loads through `visit` (`tests/e2e/visit.test-support.ts`), which waits
   for the `HydrationMark` that each top-level route draws.
 
+It also starts its app plugins with `productionBuild()` (`files/scripts/production-build.ts`), which
+refuses a build that `NODE_ENV` would turn into a development one.
+
+`docs/agents/dependencies.md` is the project's own as well: what the shared
+`docs/agents/dependency-updates.md` leaves to it, under `## Kept for the owner` and, when it has any,
+`## PRs of their own`.
+
 ## Changing it
 
-1. Edit here, or run `node bump.mjs` for the versions. Node, pnpm and the tools pinned in
-   `project-ci.yml` (gitleaks, zizmor, actionlint: version and checksum together) move by hand,
-   to releases at least three days old.
+1. Edit here, or run `node bump.mjs` for the versions, which the weekly run does
+   ([weekly-update.md](docs/weekly-update.md)). The tools pinned in `project-ci.yml` (gitleaks,
+   zizmor, actionlint: version and checksum together) move by hand, to releases at least three days
+   old, and so does a major.
    A released file that leaves `files/` goes into `removed.json`; a test fails without it.
 2. `node --test 'test/*.test.mjs'`.
 3. Try it in a project before releasing: `STACK_DIR=<this checkout> pnpm stack:sync`, then
