@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
+import { setTimeout as pause } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
@@ -148,11 +149,46 @@ describe("test-lock.sh", { timeout: 20_000 }, () => {
     expect(await run.ended).toBe(143);
   });
 
-  it("does not wait for a background job that ignores Ctrl-C", async () => {
-    const run = locked(["sh", "-c", "sleep 30 >/dev/null 2>&1 & echo up; sleep 30"]);
+  it.each([
+    ["SIGINT", "sleep 30", 130],
+    ["SIGHUP", "nohup sleep 30", 129],
+  ] as const)("does not wait for a background job that ignores a %s", async (signal, job, code) => {
+    const run = locked(["sh", "-c", `${job} >/dev/null 2>&1 & echo up; sleep 30`]);
     await run.says("up");
+    run.signalGroup(signal);
+    expect(await run.ended).toBe(code);
+  });
+
+  it("signals a process in a group of its own once when `timeout` signals the script and then its group", async () => {
+    const child =
+      'process.on("SIGTERM", () => { console.log("got TERM"); setTimeout(() => process.exit(), 1000); }); console.log("up"); setInterval(() => {}, 1000);';
+    const parent =
+      'const { spawn } = require("node:child_process"); spawn(process.execPath, ["-e", process.argv[1]], { stdio: "inherit", detached: true });';
+    const run = locked([process.execPath, "-e", parent, child]);
+    await run.says("up");
+    run.signal("SIGTERM");
+    // Far enough apart for the script to see two signals, as on a loaded machine.
+    await pause(30);
+    run.signalGroup("SIGTERM");
+    await run.ended;
+    expect(run.output().match(/got TERM/g)).toHaveLength(1);
+  });
+
+  it("passes a SIGTERM on to what two Ctrl-C did not end", async () => {
+    const child =
+      'process.on("SIGINT", () => console.log("got INT")); process.on("SIGTERM", () => { console.log("got TERM"); process.exit(); }); console.log("up"); setTimeout(() => {}, 15000);';
+    const parent =
+      'const { spawn } = require("node:child_process"); spawn(process.execPath, ["-e", process.argv[1]], { stdio: "inherit" });';
+    const run = locked([process.execPath, "-e", parent, child]);
+    await run.says("up");
+    // Each time, the script has to be done with the signal before the next one comes.
     run.signalGroup("SIGINT");
-    expect(await run.ended).toBe(130);
+    await pause(1000);
+    run.signalGroup("SIGINT");
+    await pause(1000);
+    run.signal("SIGTERM");
+    await run.ended;
+    expect(run.output()).toContain("got TERM");
   });
 
   it("ends the command on a SIGKILL to its group", async () => {

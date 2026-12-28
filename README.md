@@ -86,8 +86,8 @@ project, and starts it only with enough memory free (`min_available_kb`, there a
 in all, then exits 75 with the command not run. In CI it runs the command at once, as it does inside a
 command that already holds the lock. A signal that ends it (TERM, Ctrl-C) reaches all the command started
 once, whether it was sent to the script alone or to its process group, and the lock is held until that
-ends. SIGKILL to the script alone frees the lock with the command still running. In the project's
-`package.json`:
+ends; after a Ctrl-C it does not wait for a process that ignores Ctrl-C. SIGKILL to the script alone
+frees the lock with the command still running. In the project's `package.json`:
 
 ```json
 {

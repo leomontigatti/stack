@@ -61,8 +61,12 @@ while :; do
   sleep 2 9>&-
 done
 
+# A signal to the group also reaches what these functions run, and a scan cut short would miss
+# processes: the two scans ignore signals, and `running` starts no process.
+
 # The given processes and all that descend from them, each once, on one line.
-with_descendants() {
+with_descendants() (
+  trap '' HUP INT QUIT TERM
   ps -eo pid=,ppid= | awk -v roots="$*" '
     function visit(pid, list, count, i) {
       if (seen[pid]++) return
@@ -73,19 +77,37 @@ with_descendants() {
     }
     { children[$2] = children[$2] " " $1 }
     END { count = split(roots, root, " "); for (i = 1; i <= count; i++) visit(root[i]) }'
-}
+)
+
+# The processes of a list whose value in a `ps` column does not match a pattern.
+except() (
+  trap '' HUP INT QUIT TERM
+  ps -o "pid=,$1=" -p "$3" | awk -v pattern="$2" '$2 !~ pattern { print $1 }'
+)
 
 # Whether one of the given processes still runs. A zombie has ended.
-running() { ps -o stat= -p "$*" | grep -q '^[^Z]'; }
+running() {
+  for pid; do
+    { read -r stat <"/proc/$pid/stat"; } 2>/dev/null || continue
+    case ${stat##*") "} in
+    Z*) ;;
+    *) return 0 ;;
+    esac
+  done
+  return 1
+}
 
 # A signal can come to this script alone (a `kill`) or to its whole process group (`timeout`,
 # a terminal's Ctrl-C), and a shell cannot tell which. The probe can: it does nothing in the
-# same group, so only a signal to the group ends it. It ends with this script.
-start_probe() {
+# same group, so only a signal to the group ends it, and then a new one takes its place. It
+# ends with this script.
+probe=
+keep_probe() {
+  running $probe && return
   env --default-signal=INT,QUIT tail --pid=$$ -f /dev/null </dev/null >/dev/null 2>&1 9>&- &
   probe=$!
 }
-start_probe
+keep_probe
 
 # Passes a signal on to all the command started that did not get it, since ending the command
 # alone is not enough: `vp` runs its work in a child, which outlives it. A second one cuts
@@ -93,27 +115,35 @@ start_probe
 # command started, so it finds a process whose parent has ended too.
 command=
 signalled=
+handled_probe=
+group=$(($(ps -o pgid= -p $$)))
 pass_on() {
   interrupted=1
   command=${command:-$!}
   [ "$command" != "$probe" ] || exit 75
-  # `timeout` signals this script first and the group right after.
+  # `timeout` signals this script first and the group right after. The second signal runs this
+  # inside the first one's sleep, or after it: one of the two passes covers both.
   sleep 0.1 9>&-
-  to_group=
-  running "$probe" || to_group=1
-  signalled=$(with_descendants "$command" $signalled \
-    $(grep -lzsxF "STACK_LOCK_HELD=$$" /proc/[0-9]*/environ | cut -d/ -f3))
+  if ! running "$probe"; then
+    [ "$probe" != "$handled_probe" ] || return
+    handled_probe=$probe
+  fi
+  marked=$(
+    trap '' HUP INT QUIT TERM
+    grep -lzsxF "STACK_LOCK_HELD=$$" /proc/[0-9]*/environ | cut -d/ -f3
+  )
+  signalled=$(with_descendants "$command" $signalled $marked)
   missed=$signalled
-  [ -z "$to_group" ] || missed=$(ps -o pid=,pgid= -p "$signalled" |
-    awk -v group="$(ps -o pgid= -p $$)" '$2 != group + 0 { print $1 }')
+  [ "$probe" != "$handled_probe" ] || missed=$(except pgid "^$group$" "$signalled")
   kill -s "$1" $missed 2>/dev/null
-  # A shell starts its background jobs ignoring these two (bits 2 and 3 of the mask), so
-  # waiting for one could last for good.
+  # What ignores the signal may never end, so it is not waited for: `nohup` ignores HUP, and a
+  # shell's background job INT and QUIT. TERM is waited for: what ignores it is still at work.
   case $1 in
-  INT | QUIT)
-    signalled=$(ps -o pid=,ignored= -p "$signalled" | awk '$2 !~ /[2367abefABEF]$/ { print $1 }')
-    ;;
+  HUP) ignores='[13579bdf]$' ;;
+  INT | QUIT) ignores='[2367abef]$' ;;
+  *) return ;;
   esac
+  signalled=$(except ignored "$ignores" "$signalled")
 }
 trap 'pass_on HUP' HUP
 trap 'pass_on TERM' TERM
@@ -136,14 +166,15 @@ exec 8<&-
 status=
 while :; do
   interrupted=
-  running "$probe" || start_probe
+  keep_probe
   wait "$command"
   waited_status=$?
   [ -n "$status" ] && [ "$waited_status" -eq 127 ] || status=$waited_status
   [ -n "$interrupted" ] && [ "$waited_status" -gt 128 ] || break
 done
 # What was signalled may still be cleaning up.
-while [ -n "$signalled" ] && running $signalled; do
+while running $signalled; do
+  keep_probe
   sleep 0.1
 done
 kill "$probe" 2>/dev/null
