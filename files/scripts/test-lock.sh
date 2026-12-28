@@ -122,9 +122,10 @@ pass_on() {
   command=${command:-$!}
   [ "$command" != "$probe" ] || exit 75
   # `timeout` signals this script first and the group right after. The second signal runs this
-  # inside the first one's sleep, or after it: one of the two passes covers both.
+  # inside the first one's sleep, or after it: one of the two passes covers both. `to_group` is
+  # local, so a pass run inside another leaves the outer one's alone.
   sleep 0.1 9>&-
-  to_group=
+  local to_group=
   if ! running "$probe"; then
     [ "$handled" != "$probe $1" ] || return
     handled="$probe $1"

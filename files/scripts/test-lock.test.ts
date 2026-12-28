@@ -185,6 +185,19 @@ describe("test-lock.sh", { timeout: 20_000 }, () => {
     },
   );
 
+  it("adds no SIGINT of its own to a fast double Ctrl-C", async () => {
+    const command =
+      'process.on("SIGINT", () => console.log("got INT")); console.log("up"); setTimeout(() => process.exit(), 2500);';
+    const run = locked([process.execPath, "-e", command]);
+    await run.says("up");
+    run.signalGroup("SIGINT");
+    // The second one comes while the script lists the processes for the first.
+    await pause(130);
+    run.signalGroup("SIGINT");
+    await run.ended;
+    expect(run.output().match(/got INT/g)).toHaveLength(2);
+  });
+
   it("passes a SIGTERM on to what two Ctrl-C did not end", async () => {
     const child =
       'process.on("SIGINT", () => console.log("got INT")); process.on("SIGTERM", () => { console.log("got TERM"); process.exit(); }); console.log("up"); setTimeout(() => {}, 15000);';
