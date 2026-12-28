@@ -12,7 +12,8 @@ A **major** is a higher first number, or, on `0.x`, a higher second one. The **p
 the workflow lists in `PROJECTS`; their main checkouts are `~/.t3/projects/<name>`.
 
 1. **Bump**: from `origin/main`, `node bump.mjs`. It moves `versions.json` inside each major, to
-   releases at least three days old, and prints what moved and which majors wait. When an override
+   releases at least three days old, and prints what moved and which majors wait. A package pinned to
+   a prerelease (UI SDK) stays, for the owner to move by hand. When an override
    moved by a major (Vite+ can bring a new Vite), put `vite-plus` and the overrides back, and list it
    with the majors. Nothing moved: go to step 5.
 2. **Try it in each project**, one at a time, since the suites are heavy and share ports. Make a

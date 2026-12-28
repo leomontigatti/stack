@@ -98,8 +98,8 @@ The shared components are being built one at a time, for the projects on UI SDK.
   and anything with a popup, a layout or motion in a real browser.
 
 `@ui-sdk/core` and `@ui-sdk/react` move together, by hand: they are a beta, where any version can
-break, and `bump.mjs` never picks one. A project that takes them also copies their guide for agents:
-`pnpm exec skills add ./node_modules/@ui-sdk/core -s ui-sdk -a codex -a claude-code -y`.
+break, and `bump.mjs` leaves a prerelease alone. A project that takes them also copies their guide for agents:
+`DISABLE_TELEMETRY=1 pnpm exec skills add ./node_modules/@ui-sdk/core -s ui-sdk -a codex -a claude-code -y`.
 
 ## Heavy commands take turns
 

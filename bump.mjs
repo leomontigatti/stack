@@ -6,7 +6,8 @@ import { fileURLToPath } from "node:url";
 // Moves `versions.json` to the newest release of each package that stays inside its major
 // (its minor, on `0.x`) and is at least three days old, the window the projects'
 // `minimumReleaseAge` sets. Node and pnpm move the same way, and Vite and Vitest follow the
-// copies Vite+ bundles. It also prints each major that waits, which moves by hand.
+// copies Vite+ bundles. It also prints each major that waits, which moves by hand, and never
+// touches a package pinned to a prerelease (UI SDK's betas), which does too.
 //
 //   node bump.mjs
 
@@ -61,6 +62,14 @@ export function waitingMajor(current, latest, times, now) {
   return now - Date.parse(times[latest] ?? "") >= minimumAge ? latest : undefined;
 }
 
+/**
+ * Whether the weekly bump may move this pin: any release of a prerelease can break, so one
+ * pinned there moves by hand.
+ *
+ * @param {string} current
+ */
+export const movesWeekly = (current) => !current.includes("-");
+
 /** @param {string} url */
 async function json(url) {
   const response = await fetch(url);
@@ -87,7 +96,7 @@ async function main() {
   const file = path.join(path.dirname(fileURLToPath(import.meta.url)), "versions.json");
   const versions = JSON.parse(readFileSync(file, "utf8"));
   const now = Date.now();
-  const names = Object.keys(versions.dependencies);
+  const names = Object.keys(versions.dependencies).filter((name) => movesWeekly(versions.dependencies[name]));
   const [node, pnpm, ...packages] = await Promise.all([nodeReleases(), published("pnpm"), ...names.map(published)]);
 
   /** @param {string} name @param {string} current @param {{ times: Record<string, string>, latest?: string }} release */
