@@ -105,7 +105,9 @@ value and reports the next, and the `Field` around it takes the label and the pr
 binds them to its own forms.
 
 The project's root renders `<Toaster />` once, and `toast` then works from anywhere. A form in a
-`Dialog` calls `useDialogForm` with what it holds, which is what makes closing it ask first.
+`Dialog` calls `useDialogForm` with what it holds, which is what makes closing it ask first. A
+`DataTable` shows a list's page and reports what is pressed: `useList` keeps that for a list that is in
+the browser whole, and one the server searches or pages keeps its own.
 
 `@ui-sdk/core` and `@ui-sdk/react` move together, by hand: they are a beta, where any version can
 break, and `bump.mjs` leaves a prerelease alone. A project that takes them also copies their guide for agents:
