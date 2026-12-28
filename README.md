@@ -10,7 +10,7 @@ only through a PR of its own.
 | `versions.json`                    | Node, pnpm, the Vite+ overrides and every shared dependency, each exact        |
 | `files/`                           | Files copied unchanged to the same path in each project                        |
 | `files-ui-sdk/`                    | The component library, copied the same way to each project that lists `@ui-sdk/react` |
-| `removed.json`                     | Files once under `files/`, which a sync deletes from a project                 |
+| `removed.json`                     | Files once under either folder, which a sync deletes from a project that got them |
 | `.github/workflows/project-*.yml`  | The CI each project calls                                                      |
 | `sync.mjs`                         | Brings a project in step, or lists where it differs (`--check`)                |
 | `bump.mjs`                         | Moves `versions.json` to the newest releases inside each major, three days old |
@@ -133,7 +133,8 @@ in the same checkout would run between them and replace the build under test. It
    ([weekly-update.md](docs/weekly-update.md)). The tools pinned in `project-ci.yml` (gitleaks,
    zizmor, actionlint: version and checksum together) move by hand, to releases at least three days
    old, and so does a major.
-   A released file that leaves `files/` goes into `removed.json`; a test fails without it.
+   A released file that leaves `files/` or `files-ui-sdk/` goes into `removed.json`, with its folder;
+   a test fails without it.
 2. `node --test 'test/*.test.mjs'`.
 3. Try it in a project before releasing: `STACK_DIR=<this checkout> pnpm stack:sync`, then
    `pnpm install` and that project's own checks. The shared files' tests run there.

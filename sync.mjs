@@ -148,9 +148,11 @@ export function plan(project, stack = stackRoot) {
   }
 
   /** @type {string[]} */
-  const removed = readJson(path.join(stack, "removed.json")).filter((/** @type {string} */ file) =>
-    existsSync(path.join(project, file)),
-  );
+  const retired = readJson(path.join(stack, "removed.json"));
+  // Only what this project was sent: a path of the library is its own file in one without UI SDK.
+  const removed = folders
+    .flatMap((folder) => retired.filter((file) => file.startsWith(`${folder}/`)).map((file) => file.slice(folder.length + 1)))
+    .filter((file) => !sources.has(file) && existsSync(path.join(project, file)));
   for (const file of removed) {
     if (file in exceptions.files) continue;
     writes.push({ path: file, content: null, what: ["stack no longer shares it: delete it, or except it"] });

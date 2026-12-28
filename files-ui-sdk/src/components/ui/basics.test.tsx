@@ -42,6 +42,7 @@ test("a button whose action returns a promise spins until it settles, and takes 
 
   fireEvent.click(button);
   await waitFor(() => expect(spinner()).not.toBeNull());
+  expect(screen.getByRole("button", { name: "Guardar", busy: true })).toBe(button);
   fireEvent.click(button);
   expect(save).toHaveBeenCalledTimes(1);
 
@@ -49,7 +50,7 @@ test("a button whose action returns a promise spins until it settles, and takes 
   await waitFor(() => expect(spinner()).toBeNull());
 });
 
-test("a disabled button leaves the tab order, and a link drawn as a button stays a link", () => {
+test("a disabled button is natively disabled, and a link drawn as a button stays a link", () => {
   render(
     <>
       <Button disabled>Guardar</Button>

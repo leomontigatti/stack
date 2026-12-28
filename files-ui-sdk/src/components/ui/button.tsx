@@ -51,6 +51,7 @@ export const buttonVariants = cva(
 
 type Variants = VariantProps<typeof buttonVariants>;
 
+/** With `render`, the handler and the children go here, never on the element: there they skip `pending`. */
 export interface ButtonProps extends Omit<
   ComponentProps<typeof ButtonPrimitive>,
   "children" | "className"
@@ -79,11 +80,12 @@ export function Button({
 }: ButtonProps) {
   return (
     <ButtonPrimitive
-      aria-busy={pending || undefined}
       className={cn(buttonVariants({ variant, size }), className)}
       disabled={disabled || pending}
-      focusableWhenDisabled={focusableWhenDisabled ?? pending}
+      focusableWhenDisabled={pending || focusableWhenDisabled}
       {...props}
+      // Left out otherwise, so UI SDK can set it while a promise runs.
+      {...(pending && { "aria-busy": true })}
     >
       {(state) =>
         pending || state.pending ? (

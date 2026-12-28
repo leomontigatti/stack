@@ -179,15 +179,16 @@ test("a check refuses a release to move to", () => {
 test("a file stack stopped sharing is reported, then removed, unless the project keeps it with a reason", () => {
   const stack = mkdtempSync(path.join(tmpdir(), "stack-copy-"));
   try {
-    for (const entry of ["sync.mjs", "versions.json", "files"]) {
+    for (const entry of ["sync.mjs", "versions.json", "files", "files-ui-sdk"]) {
       cpSync(fileURLToPath(new URL(`../${entry}`, import.meta.url)), path.join(stack, entry), { recursive: true });
     }
-    writeFileSync(path.join(stack, "removed.json"), JSON.stringify(["scripts/gone.ts", "scripts/kept.ts"]));
+    writeFileSync(path.join(stack, "removed.json"), JSON.stringify(["files/scripts/gone.ts", "files/scripts/kept.ts", "files-ui-sdk/scripts/widget.tsx"]));
     const from = (...flags) =>
       spawnSync(process.execPath, [path.join(stack, "sync.mjs"), project, ...flags], { encoding: "utf8" });
     assert.equal(from().status, 0);
     write("scripts/gone.ts", "old");
     write("scripts/kept.ts", "old");
+    write("scripts/widget.tsx", "a project without UI SDK never got this one: it is its own");
     write("stack.json", JSON.stringify({ files: { "scripts/kept.ts": "a reason" } }));
 
     const { status, stderr } = from("--check");
@@ -201,6 +202,12 @@ test("a file stack stopped sharing is reported, then removed, unless the project
     assert.equal(existsSync(path.join(project, "scripts/kept.ts")), true);
     assert.equal(from("--check").status, 0);
 
+    const manifest = JSON.parse(read("package.json"));
+    write("package.json", JSON.stringify({ ...manifest, dependencies: { ...manifest.dependencies, "@ui-sdk/react": versions.dependencies["@ui-sdk/react"] } }));
+    assert.equal(existsSync(path.join(project, "scripts/widget.tsx")), true);
+    assert.equal(from().status, 0);
+    assert.equal(existsSync(path.join(project, "scripts/widget.tsx")), false);
+
     rmSync(path.join(project, "scripts/kept.ts"));
     assert.match(from("--check").stderr, /scripts\/kept\.ts is no shared file: drop its exception/);
   } finally {
@@ -208,7 +215,7 @@ test("a file stack stopped sharing is reported, then removed, unless the project
   }
 });
 
-test("removed.json names the files a release shared and `files/` no longer has, and no other", () => {
+test("removed.json names the files a release shared and stack no longer has, and no other", () => {
   const root = fileURLToPath(new URL("..", import.meta.url));
   const git = (...args) => {
     const { status, stdout, stderr } = spawnSync("git", args, { cwd: root, encoding: "utf8" });
@@ -218,10 +225,10 @@ test("removed.json names the files a release shared and `files/` no longer has, 
   // Releases, not commits: only a release reaches a project, whose own file a sync must not delete.
   const releases = git("tag", "--list", "v*", "--merged", "HEAD");
   assert.notEqual(releases.length, 0, "this test needs the tags and the whole history");
-  const released = releases.flatMap((tag) => git("ls-tree", "-r", "--name-only", `${tag}:files`));
+  const released = releases.flatMap((tag) => git("ls-tree", "-r", "--name-only", tag, "files/", "files-ui-sdk/"));
   const removed = JSON.parse(readFileSync(path.join(root, "removed.json"), "utf8"));
   assert.deepEqual(
     removed.toSorted(),
-    [...new Set(released)].filter((file) => !existsSync(path.join(root, "files", file))).sort(),
+    [...new Set(released)].filter((file) => !existsSync(path.join(root, file))).sort(),
   );
 });
