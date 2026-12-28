@@ -40,7 +40,7 @@ in the project that needs it and moves here when a second one wants it.
 - **Focus is a grey ring, for the keyboard only** (`ui/focus-visible`): a click focuses too.
 - **Digits keep the font's own widths**, in amounts, tables and timers alike: never `tabular-nums`.
   A column of amounts lines up by aligning right.
-- **Icons are `lucide`** at one stroke, set once, sized by the component that holds them. A brand's own
+- **Icons are `lucide`** with a stroke of 1.5, set once, sized by the component that holds them. A brand's own
   mark is the exception, where it stands for that brand.
 - **A control is at least 24px a side** (WCAG 2.5.8): a small icon button widens what it catches, not
   what it shows. What a click acts on shows the pointer.
@@ -191,8 +191,9 @@ someone does next. These states look the same in every project; a project lists 
 - **A conversation reads as a chat**: oldest first, opening at the newest, the contact's messages on
   the left in a `muted` bubble and ours on the right in the `default` one. What has not gone yet is an
   `outline` bubble, where the contact will get it.
-- **One sender's messages in a row are a run**, with one footer under the last: on our side who sent
-  it, by icon and name, then the time and the status as WhatsApp's ticks; on the contact's, the time.
+- **One sender's messages in a row are a run**, each less than 5 minutes after the last, on one day, and
+  on our side in one status. It has one footer, under its last message: on our side who sent it, by icon
+  and name, then the time and the status as WhatsApp's ticks; on the contact's, the time.
 - **A day starts with a separator**: `Hoy`, `Ayer`, the weekday within the week, else the date.
 - **The chat scrolls with no scrollbar**, and a button goes back to the newest message.
 - **What is known of the contact sits in a column beside the chat** on a wide screen.

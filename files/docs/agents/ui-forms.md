@@ -47,8 +47,8 @@ two fit the project's own [style-guide.md](style-guide.md).
 - **A phone is one field of ten digits**, the area code without its `0` and the number without its `15`,
   with the placeholder `3515551234` and the hint `Código de área sin 0 y número sin 15.` Every number
   asked for is Argentine, so there is no country to pick. Typing takes digits alone; a pasted number
-  is cleaned to its ten (`+54 9 351 555-1234`, `0351 15 555-1234`). A number that is not Argentine can
-  still arrive with a conversation: it shows whole and read-only, and a save keeps it.
+  is cleaned to its ten (`+54 9 351 555-1234`, `0351 15 555-1234`). A number that is not Argentine,
+  already saved or arriving with a conversation, shows whole and read-only, and a save keeps it.
 - **A date is typed `dd/mm/aaaa` and a time `HH:mm`**, never in the browser's own control
   (`ui/no-native-date-input`), drawn in its language and clock.
 - **A password is hidden as typed**, with an eye that shows it and no strength meter.
@@ -75,7 +75,7 @@ After GOV.UK's [validation pattern](https://design-system.service.gov.uk/pattern
 - **An empty required field says `Este campo es obligatorio.`** A wrong one says what is wrong, with an
   example.
 - **A server refusal about one field shows under that field**; any other is an alert above the form, and
-  takes the focus. It names and links what blocks it.
+  takes the focus. When a record is what blocks it, the refusal names and links it.
 - **A refusal keeps everything the user typed.**
 - **A likely duplicate warns under the field as it is typed**, names the record it matches, and stops
   nothing. A project where a duplicate does harm also asks on save.
