@@ -114,13 +114,19 @@ describe("test-lock.sh", { timeout: 20_000 }, () => {
     await holder.ended;
   });
 
-  it.each(["SIGTERM", "SIGINT"] as const)(
-    "passes a %s sent to it alone on to what the command started, and keeps the lock until that ends",
-    async (signal) => {
+  it.each([
+    ["SIGTERM", "itself alone", "signal"],
+    ["SIGINT", "itself alone", "signal"],
+    ["SIGTERM", "its group", "signalGroup"],
+    ["SIGINT", "its group", "signalGroup"],
+  ] as const)(
+    "on a %s to %s, signals what the command started once and keeps the lock until that ends",
+    async (signal, _, send) => {
       const log = path.join(directory, "log");
       writeFileSync(log, "");
       // As `vp` does: a command that ends at once on a signal and leaves its child to clean up.
-      const child = `trap 'sleep 1; echo cleaned >>"${log}"; exit' TERM INT; echo up; while :; do sleep 0.1; done`;
+      // A second signal cuts the cleanup short.
+      const child = `trap 'trap - TERM INT; sleep 1; echo cleaned >>"${log}"; exit' TERM INT; echo up; while :; do sleep 0.1; done`;
       const parent =
         'const { spawn } = require("node:child_process"); spawn("sh", ["-c", process.argv[1]], { stdio: "inherit" });';
       const first = locked([process.execPath, "-e", parent, child]);
@@ -128,11 +134,34 @@ describe("test-lock.sh", { timeout: 20_000 }, () => {
       const second = locked(["cat", log]);
       await second.says(/waiting up to/);
 
-      first.signal(signal);
+      first[send](signal);
       expect(await second.ended).toBe(0);
       expect(second.output()).toContain("cleaned");
     },
   );
+
+  it("on a SIGTERM to itself alone, ends a process whose parent has already ended", async () => {
+    const run = locked(["sh", "-c", "(sleep 30 &); echo up; exec sleep 30"]);
+    await run.says("up");
+    run.signal("SIGTERM");
+    // The output closes only once both have ended.
+    expect(await run.ended).toBe(143);
+  });
+
+  it("does not wait for a background job that ignores Ctrl-C", async () => {
+    const run = locked(["sh", "-c", "sleep 30 >/dev/null 2>&1 & echo up; sleep 30"]);
+    await run.says("up");
+    run.signalGroup("SIGINT");
+    expect(await run.ended).toBe(130);
+  });
+
+  it("ends the command on a SIGKILL to its group", async () => {
+    const run = locked(["sh", "-c", "echo up; exec sleep 30"]);
+    await run.says("up");
+    run.signalGroup("SIGKILL");
+    // The output closes only once the command has ended.
+    expect(await run.ended).toBe(null);
+  });
 
   it.each(["signal", "signalGroup"] as const)(
     "passes on the exit code of a command that handles a %s",

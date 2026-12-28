@@ -75,25 +75,50 @@ with_descendants() {
     END { count = split(roots, root, " "); for (i = 1; i <= count; i++) visit(root[i]) }'
 }
 
-# Passes a signal on to all the command started, since ending the command alone is not
-# enough: `vp` runs its work in a child, which outlives it.
+# Whether one of the given processes still runs. A zombie has ended.
+running() { ps -o stat= -p "$*" | grep -q '^[^Z]'; }
+
+# A signal can come to this script alone (a `kill`) or to its whole process group (`timeout`,
+# a terminal's Ctrl-C), and a shell cannot tell which. The probe can: it does nothing in the
+# same group, so only a signal to the group ends it. It ends with this script.
+start_probe() {
+  env --default-signal=INT,QUIT tail --pid=$$ -f /dev/null </dev/null >/dev/null 2>&1 9>&- &
+  probe=$!
+}
+start_probe
+
+# Passes a signal on to all the command started that did not get it, since ending the command
+# alone is not enough: `vp` runs its work in a child, which outlives it. A second one cuts
+# short the cleanup of a process that handles the first. STACK_LOCK_HELD marks what the
+# command started, so it finds a process whose parent has ended too.
+command=
 signalled=
 pass_on() {
-  [ -n "$!" ] || exit 75
-  signalled=$(with_descendants $! $signalled)
-  kill -s "$1" $signalled 2>/dev/null
+  interrupted=1
+  command=${command:-$!}
+  [ "$command" != "$probe" ] || exit 75
+  # `timeout` signals this script first and the group right after.
+  sleep 0.1 9>&-
+  to_group=
+  running "$probe" || to_group=1
+  signalled=$(with_descendants "$command" $signalled \
+    $(grep -lzsxF "STACK_LOCK_HELD=$$" /proc/[0-9]*/environ | cut -d/ -f3))
+  missed=$signalled
+  [ -z "$to_group" ] || missed=$(ps -o pid=,pgid= -p "$signalled" |
+    awk -v group="$(ps -o pgid= -p $$)" '$2 != group + 0 { print $1 }')
+  kill -s "$1" $missed 2>/dev/null
+  # A shell starts its background jobs ignoring these two (bits 2 and 3 of the mask), so
+  # waiting for one could last for good.
+  case $1 in
+  INT | QUIT)
+    signalled=$(ps -o pid=,ignored= -p "$signalled" | awk '$2 !~ /[2367abefABEF]$/ { print $1 }')
+    ;;
+  esac
 }
-# A terminal sends its Ctrl-C to the command as well, and many tools take a second one
-# as an order to quit without cleaning up. A `kill -INT` of this script alone looks the same
-# from here, so in a terminal's foreground it ends nothing: use TERM.
-in_terminal_foreground() {
-  set -- $(ps -o pgid=,tpgid= -p $$)
-  [ "$1" = "$2" ]
-}
-trap 'interrupted=1; pass_on HUP' HUP
-trap 'interrupted=1; pass_on TERM' TERM
-trap 'interrupted=1; in_terminal_foreground || pass_on INT' INT
-trap 'interrupted=1; in_terminal_foreground || pass_on QUIT' QUIT
+trap 'pass_on HUP' HUP
+trap 'pass_on TERM' TERM
+trap 'pass_on INT' INT
+trap 'pass_on QUIT' QUIT
 
 # The command runs without the lock's descriptor, so a process it leaves behind cannot
 # keep the lock once this script exits. It runs in the background, since a shell handles
@@ -103,17 +128,23 @@ trap 'interrupted=1; in_terminal_foreground || pass_on QUIT' QUIT
 # end the command too.
 exec 8<&0
 env --default-signal=INT,QUIT STACK_LOCK_HELD=$$ "$@" <&8 8<&- 9>&- &
+command=$!
 exec 8<&-
 
-# A signal interrupts `wait`, whose status is then the signal's: the next one has the command's.
+# A signal interrupts `wait`, whose status is then the signal's: the next one has the command's,
+# or 127 when the command had ended by then and the first already gave its own.
+status=
 while :; do
   interrupted=
-  wait $!
-  status=$?
-  [ -n "$interrupted" ] && [ "$status" -gt 128 ] || break
+  running "$probe" || start_probe
+  wait "$command"
+  waited_status=$?
+  [ -n "$status" ] && [ "$waited_status" -eq 127 ] || status=$waited_status
+  [ -n "$interrupted" ] && [ "$waited_status" -gt 128 ] || break
 done
-# What was signalled may still be cleaning up. A zombie has ended.
-while [ -n "$signalled" ] && ps -o stat= -p "$signalled" | grep -q '^[^Z]'; do
+# What was signalled may still be cleaning up.
+while [ -n "$signalled" ] && running $signalled; do
   sleep 0.1
 done
+kill "$probe" 2>/dev/null
 exit "$status"
