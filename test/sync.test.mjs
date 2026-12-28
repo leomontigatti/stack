@@ -48,6 +48,19 @@ test("a sync brings a project in step and leaves its own entries alone", () => {
   assert.equal(run("--check").status, 0);
 });
 
+test("the component library goes only to a project that has UI SDK", () => {
+  const button = "src/components/ui/button.tsx";
+  run();
+  assert.equal(existsSync(path.join(project, button)), false);
+
+  const manifest = JSON.parse(read("package.json"));
+  write("package.json", JSON.stringify({ ...manifest, dependencies: { ...manifest.dependencies, "@ui-sdk/react": "0.0.1" } }));
+  assert.match(run("--check").stderr, /src\/components\/ui\/button\.tsx: it is missing/);
+  assert.equal(run().status, 0);
+  assert.equal(existsSync(path.join(project, button)), true);
+  assert.equal(run("--check").status, 0);
+});
+
 test("an edited shared file fails the check", () => {
   run();
   write("scripts/test-lock.sh", "echo mine\n");

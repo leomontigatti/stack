@@ -9,6 +9,7 @@ only through a PR of its own.
 | ---------------------------------- | ------------------------------------------------------------------------------ |
 | `versions.json`                    | Node, pnpm, the Vite+ overrides and every shared dependency, each exact        |
 | `files/`                           | Files copied unchanged to the same path in each project                        |
+| `files-ui-sdk/`                    | The component library, copied the same way to each project that lists `@ui-sdk/react` |
 | `removed.json`                     | Files once under `files/`, which a sync deletes from a project                 |
 | `.github/workflows/project-*.yml`  | The CI each project calls                                                      |
 | `sync.mjs`                         | Brings a project in step, or lists where it differs (`--check`)                |
@@ -86,7 +87,8 @@ all three.
 
 ## The component library
 
-The shared components are being built one at a time, for the projects on UI SDK. Each one:
+`files-ui-sdk/` holds the shared components, added a group at a time. A project gets all of them when it
+lists `@ui-sdk/react`; one it has to keep as its own is an exception in its `stack.json`. Each one:
 
 - **is built on UI SDK** (Apache-2.0), with looks that start from shadcn/ui (MIT) and what the
   projects already decided. Nothing is copied from shadcn.io, whose terms contradict each other. A

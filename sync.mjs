@@ -127,11 +127,15 @@ export function plan(project, stack = stackRoot) {
     writes.push({ path: "pnpm-workspace.yaml", content: workspace, what: overridden });
   }
 
-  const shared = path.join(stack, "files");
-  const sharedFiles = filesUnder(shared);
-  for (const file of sharedFiles) {
+  // The component library is only for a project that has UI SDK, which it is built on.
+  const folders = "@ui-sdk/react" in { ...manifest.dependencies } ? ["files", "files-ui-sdk"] : ["files"];
+  const sources = new Map(
+    folders.flatMap((folder) =>
+      filesUnder(path.join(stack, folder)).map((file) => [file, path.join(stack, folder, file)]),
+    ),
+  );
+  for (const [file, source] of sources) {
     if (file in exceptions.files) continue;
-    const source = path.join(shared, file);
     const target = path.join(project, file);
     const content = readFileSync(source, "utf8");
     if (existsSync(target) && readFileSync(target, "utf8") === content) continue;
@@ -156,7 +160,7 @@ export function plan(project, stack = stackRoot) {
     if (!seen.has(name)) problems.push(`stack.json: ${name} is no shared version used here: drop its exception.`);
   }
   for (const file of Object.keys(exceptions.files)) {
-    if (!sharedFiles.includes(file) && !removed.includes(file)) problems.push(`stack.json: ${file} is no shared file: drop its exception.`);
+    if (!sources.has(file) && !removed.includes(file)) problems.push(`stack.json: ${file} is no shared file: drop its exception.`);
   }
   return { problems, writes };
 }
