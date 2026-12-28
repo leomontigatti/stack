@@ -99,6 +99,11 @@ lists `@ui-sdk/react`; one it has to keep as its own is an exception in its `sta
   UI SDK's core, rather than from one of its components, is also checked with `@ui-sdk/core/testing`,
   and anything with a popup, a layout or motion in a real browser.
 
+A project that takes the library also lists what its components import: `libphonenumber-js`,
+`class-variance-authority`, `cn` and `lucide-react`. The form controls know no form library: each takes a
+value and reports the next, and the `Field` around it takes the label and the problem, so a project
+binds them to its own forms.
+
 `@ui-sdk/core` and `@ui-sdk/react` move together, by hand: they are a beta, where any version can
 break, and `bump.mjs` leaves a prerelease alone. A project that takes them also copies their guide for agents:
 `DISABLE_TELEMETRY=1 pnpm exec skills add ./node_modules/@ui-sdk/core -s ui-sdk -a codex -a claude-code -y`.
