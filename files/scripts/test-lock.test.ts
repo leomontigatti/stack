@@ -159,20 +159,31 @@ describe("test-lock.sh", { timeout: 20_000 }, () => {
     expect(await run.ended).toBe(code);
   });
 
-  it("signals a process in a group of its own once when `timeout` signals the script and then its group", async () => {
-    const child =
-      'process.on("SIGTERM", () => { console.log("got TERM"); setTimeout(() => process.exit(), 1000); }); console.log("up"); setInterval(() => {}, 1000);';
-    const parent =
-      'const { spawn } = require("node:child_process"); spawn(process.execPath, ["-e", process.argv[1]], { stdio: "inherit", detached: true });';
-    const run = locked([process.execPath, "-e", parent, child]);
-    await run.says("up");
-    run.signal("SIGTERM");
-    // Far enough apart for the script to see two signals, as on a loaded machine.
-    await pause(30);
-    run.signalGroup("SIGTERM");
-    await run.ended;
-    expect(run.output().match(/got TERM/g)).toHaveLength(1);
-  });
+  it.each([
+    [
+      "the script and then its group a SIGTERM, as `timeout` does",
+      "signal",
+      "SIGTERM",
+      ["SIGTERM"],
+    ],
+    ["its group a SIGTERM and then a SIGHUP", "signalGroup", "SIGHUP", ["SIGHUP", "SIGTERM"]],
+  ] as const)(
+    "sends a process in a group of its own each signal once on %s",
+    async (_, first, then, got) => {
+      const child =
+        'for (const name of ["SIGTERM", "SIGHUP"]) process.on(name, () => { console.log("got " + name); setTimeout(() => process.exit(), 1000); }); console.log("up"); setInterval(() => {}, 1000);';
+      const parent =
+        'const { spawn } = require("node:child_process"); spawn(process.execPath, ["-e", process.argv[1]], { stdio: "inherit", detached: true });';
+      const run = locked([process.execPath, "-e", parent, child]);
+      await run.says("up");
+      run[first]("SIGTERM");
+      // Far enough apart for the script to see two signals, as on a loaded machine.
+      await pause(30);
+      run.signalGroup(then);
+      await run.ended;
+      expect((run.output().match(/(?<=got )SIG\w+/g) ?? []).toSorted()).toEqual(got);
+    },
+  );
 
   it("passes a SIGTERM on to what two Ctrl-C did not end", async () => {
     const child =

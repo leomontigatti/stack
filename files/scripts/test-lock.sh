@@ -115,7 +115,7 @@ keep_probe
 # command started, so it finds a process whose parent has ended too.
 command=
 signalled=
-handled_probe=
+handled=
 group=$(($(ps -o pgid= -p $$)))
 pass_on() {
   interrupted=1
@@ -124,9 +124,11 @@ pass_on() {
   # `timeout` signals this script first and the group right after. The second signal runs this
   # inside the first one's sleep, or after it: one of the two passes covers both.
   sleep 0.1 9>&-
+  to_group=
   if ! running "$probe"; then
-    [ "$probe" != "$handled_probe" ] || return
-    handled_probe=$probe
+    [ "$handled" != "$probe $1" ] || return
+    handled="$probe $1"
+    to_group=1
   fi
   marked=$(
     trap '' HUP INT QUIT TERM
@@ -134,7 +136,7 @@ pass_on() {
   )
   signalled=$(with_descendants "$command" $signalled $marked)
   missed=$signalled
-  [ "$probe" != "$handled_probe" ] || missed=$(except pgid "^$group$" "$signalled")
+  [ -z "$to_group" ] || missed=$(except pgid "^$group$" "$signalled")
   kill -s "$1" $missed 2>/dev/null
   # What ignores the signal may never end, so it is not waited for: `nohup` ignores HUP, and a
   # shell's background job INT and QUIT. TERM is waited for: what ignores it is still at work.
