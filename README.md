@@ -84,6 +84,23 @@ How the interface looks and behaves is shared too, in `files/docs/agents/ui-guid
 own names, and where it differs, each with the reason. The project's `AGENTS.md` routes any UI work to
 all three.
 
+## The component library
+
+The shared components are being built one at a time, for the projects on UI SDK. Each one:
+
+- **is built on UI SDK** (Apache-2.0), with looks that start from shadcn/ui (MIT) and what the
+  projects already decided. Nothing is copied from shadcn.io, whose terms contradict each other. A
+  copied part keeps its licence notice;
+- **enters after the owner has compared the projects' versions** and picked;
+- **has only the variants a project uses**;
+- **comes with a test** of what it wires: its names, values, callbacks and keys. A part built from
+  UI SDK's core, rather than from one of its components, is also checked with `@ui-sdk/core/testing`,
+  and anything with a popup, a layout or motion in a real browser.
+
+`@ui-sdk/core` and `@ui-sdk/react` move together, by hand: they are a beta, where any version can
+break, and `bump.mjs` never picks one. A project that takes them also copies their guide for agents:
+`pnpm exec skills add ./node_modules/@ui-sdk/core -s ui-sdk -a codex -a claude-code -y`.
+
 ## Heavy commands take turns
 
 `files/scripts/test-lock.sh` runs a command under one lock for the whole machine, shared by every
