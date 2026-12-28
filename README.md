@@ -79,6 +79,27 @@ refuses a build that `NODE_ENV` would turn into a development one.
 `docs/agents/dependency-updates.md` leaves to it, under `## Kept for the owner` and, when it has any,
 `## PRs of their own`.
 
+## Heavy commands take turns
+
+`files/scripts/test-lock.sh` runs a command under one lock for the whole machine, shared by every
+project, and starts it only with enough memory free (`min_available_kb`, there alone). It waits 15 minutes
+in all, then exits 75 with the command not run. In CI it runs the command at once, as it does inside a
+command that already holds the lock. In the project's `package.json`:
+
+```json
+{
+  "build": "sh scripts/test-lock.sh vp build",
+  "test:unit": "sh scripts/test-lock.sh vp test --run --project unit",
+  "test:workers": "sh scripts/test-lock.sh vp test --run --project workers",
+  "test:e2e": "playwright install --only-shell chromium && sh scripts/test-lock.sh pnpm test:e2e:run",
+  "test:e2e:run": "vp build --mode e2e && playwright test"
+}
+```
+
+`test:e2e` takes the lock once, over its build and its tests: with one lock each, a `pnpm build` queued
+in the same checkout would run between them and replace the build under test. Its second script keeps
+`pnpm test:e2e <spec>` working, since pnpm adds the arguments at the end.
+
 ## Changing it
 
 1. Edit here, or run `node bump.mjs` for the versions, which the weekly run does
