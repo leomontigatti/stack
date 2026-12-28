@@ -84,15 +84,16 @@ pass_on() {
   kill -s "$1" $signalled 2>/dev/null
 }
 # A terminal sends its Ctrl-C to the command as well, and many tools take a second one
-# as an order to quit without cleaning up.
+# as an order to quit without cleaning up. A `kill -INT` of this script alone looks the same
+# from here, so in a terminal's foreground it ends nothing: use TERM.
 in_terminal_foreground() {
   set -- $(ps -o pgid=,tpgid= -p $$)
   [ "$1" = "$2" ]
 }
-trap 'pass_on HUP' HUP
-trap 'pass_on TERM' TERM
-trap 'in_terminal_foreground || pass_on INT' INT
-trap 'in_terminal_foreground || pass_on QUIT' QUIT
+trap 'interrupted=1; pass_on HUP' HUP
+trap 'interrupted=1; pass_on TERM' TERM
+trap 'interrupted=1; in_terminal_foreground || pass_on INT' INT
+trap 'interrupted=1; in_terminal_foreground || pass_on QUIT' QUIT
 
 # The command runs without the lock's descriptor, so a process it leaves behind cannot
 # keep the lock once this script exits. It runs in the background, since a shell handles
@@ -104,11 +105,12 @@ exec 8<&0
 env --default-signal=INT,QUIT STACK_LOCK_HELD=$$ "$@" <&8 8<&- 9>&- &
 exec 8<&-
 
-# A signal interrupts `wait` before the command has ended.
+# A signal interrupts `wait`, whose status is then the signal's: the next one has the command's.
 while :; do
+  interrupted=
   wait $!
   status=$?
-  kill -0 $! 2>/dev/null || break
+  [ -n "$interrupted" ] && [ "$status" -gt 128 ] || break
 done
 # What was signalled may still be cleaning up. A zombie has ended.
 while [ -n "$signalled" ] && ps -o stat= -p "$signalled" | grep -q '^[^Z]'; do

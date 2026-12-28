@@ -48,6 +48,9 @@ function locked(command: string[], env: Record<string, string> = {}) {
     finish: () => child.stdin.end(),
     /** Signals the script's own process alone, not its group. */
     signal: (name: NodeJS.Signals) => child.kill(name),
+    /** Signals the script and all it started, as `timeout` does. */
+    signalGroup: (name: NodeJS.Signals) =>
+      child.pid !== undefined && process.kill(-child.pid, name),
   };
 }
 
@@ -131,12 +134,15 @@ describe("test-lock.sh", { timeout: 20_000 }, () => {
     },
   );
 
-  it("passes on the exit code of a command that handles the signal", async () => {
-    const run = locked(["sh", "-c", "trap 'exit 4' TERM; echo up; while :; do sleep 0.1; done"]);
-    await run.says("up");
-    run.signal("SIGTERM");
-    expect(await run.ended).toBe(4);
-  });
+  it.each(["signal", "signalGroup"] as const)(
+    "passes on the exit code of a command that handles a %s",
+    async (send) => {
+      const run = locked(["sh", "-c", "trap 'exit 4' TERM; echo up; while :; do sleep 0.01; done"]);
+      await run.says("up");
+      run[send]("SIGTERM");
+      expect(await run.ended).toBe(4);
+    },
+  );
 
   it("frees the lock when the command ends, whatever it leaves running", async () => {
     const first = locked(["sh", "-c", "sleep 30 >/dev/null 2>&1 &"]);
