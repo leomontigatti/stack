@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
@@ -185,14 +185,23 @@ describe("test-lock.sh", { timeout: 20_000 }, () => {
     },
   );
 
-  it("adds no SIGINT of its own to a fast double Ctrl-C", async () => {
+  it("adds no SIGINT of its own to one that comes while it lists the processes for another", async () => {
+    // A `ps` that says when the script lists every process, and holds the list back.
+    const bin = path.join(directory, "bin");
+    mkdirSync(bin);
+    writeFileSync(
+      path.join(bin, "ps"),
+      `#!/bin/sh\nPATH=\${PATH#*:}\n[ "$1" != -eo ] || { echo listing >&2; sleep 1; }\nexec ps "$@"\n`,
+      { mode: 0o755 },
+    );
     const command =
-      'process.on("SIGINT", () => console.log("got INT")); console.log("up"); setTimeout(() => process.exit(), 2500);';
-    const run = locked([process.execPath, "-e", command]);
+      'process.on("SIGINT", () => console.log("got INT")); console.log("up"); setTimeout(() => process.exit(), 4000);';
+    const run = locked([process.execPath, "-e", command], {
+      PATH: `${bin}:${process.env.PATH ?? ""}`,
+    });
     await run.says("up");
     run.signalGroup("SIGINT");
-    // The second one comes while the script lists the processes for the first.
-    await pause(130);
+    await run.says("listing");
     run.signalGroup("SIGINT");
     await run.ended;
     expect(run.output().match(/got INT/g)).toHaveLength(2);
