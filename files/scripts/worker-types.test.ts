@@ -59,11 +59,11 @@ writeFileSync(
   return root;
 }
 
-test("generating leaves the file a build beside it is writing as it is", () => {
+test("generating neither reads nor changes the types file a build writes", () => {
   const root = projectWithCf();
   const buildFile = path.join(root, ".cloudflare/types/index.d.ts");
-  writeFileSync(buildFile, "half of what the build writes");
+  writeFileSync(buildFile, "what a build wrote");
 
   expect(generateRuntimeTypes(root)).toBe(runtimeTypesOf(generated));
-  expect(readFileSync(buildFile, "utf8")).toBe("half of what the build writes");
+  expect(readFileSync(buildFile, "utf8")).toBe("what a build wrote");
 });
