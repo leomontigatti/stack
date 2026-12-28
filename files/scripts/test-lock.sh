@@ -12,8 +12,9 @@ lock=${TEST_LOCK_FILE:-/tmp/stack-vitest.lock}
 meminfo=${TEST_LOCK_MEMINFO:-/proc/meminfo}
 wait_seconds=${TEST_LOCK_WAIT_SECONDS:-900}
 
-# Inside a locked run, waiting would be for this run's own lock. CI has no other session.
-if [ -n "$STACK_LOCK_HELD" ] || [ -n "$CI" ]; then
+# Inside a locked run, waiting would be for this run's own lock: STACK_LOCK_HELD is the
+# script that holds it, gone once that run ends. CI has no other session.
+if kill -0 "$STACK_LOCK_HELD" 2>/dev/null || [ -n "$CI" ]; then
   exec "$@"
 fi
 
@@ -55,4 +56,4 @@ done
 
 # The command runs without the lock's descriptor, so a process it leaves behind
 # cannot keep the lock once this script exits.
-STACK_LOCK_HELD=1 "$@" 9>&-
+STACK_LOCK_HELD=$$ "$@" 9>&-

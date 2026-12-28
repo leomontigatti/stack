@@ -79,6 +79,22 @@ describe("test-lock.sh", { timeout: 20_000 }, () => {
     expect(outer.output()).toBe("built\n");
   });
 
+  it("queues what an ended locked run left behind", async () => {
+    const ended = locked(["printenv", "STACK_LOCK_HELD"]);
+    expect(await ended.ended).toBe(0);
+    const holder = await holdLock();
+
+    const leftover = locked(["echo", "built"], {
+      STACK_LOCK_HELD: ended.output().trim(),
+      TEST_LOCK_WAIT_SECONDS: "1",
+    });
+    expect(await leftover.ended).toBe(75);
+    expect(leftover.output()).not.toContain("built");
+
+    holder.finish();
+    await holder.ended;
+  });
+
   it("holds the command until memory frees up, and says what it waits for", async () => {
     setAvailable(SCARCE_KB);
     const run = locked(["echo", "built"]);
