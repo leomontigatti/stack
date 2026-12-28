@@ -104,6 +104,9 @@ A project that takes the library also lists what its components import: `libphon
 value and reports the next, and the `Field` around it takes the label and the problem, so a project
 binds them to its own forms.
 
+The project's root renders `<Toaster />` once, and `toast` then works from anywhere. A form in a
+`Dialog` calls `useDialogForm` with what it holds, which is what makes closing it ask first.
+
 `@ui-sdk/core` and `@ui-sdk/react` move together, by hand: they are a beta, where any version can
 break, and `bump.mjs` leaves a prerelease alone. A project that takes them also copies their guide for agents:
 `DISABLE_TELEMETRY=1 pnpm exec skills add ./node_modules/@ui-sdk/core -s ui-sdk -a codex -a claude-code -y`.
