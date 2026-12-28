@@ -79,6 +79,11 @@ refuses a build that `NODE_ENV` would turn into a development one.
 `docs/agents/dependency-updates.md` leaves to it, under `## Kept for the owner` and, when it has any,
 `## PRs of their own`.
 
+How the interface looks and behaves is shared too, in `files/docs/agents/ui-guide.md` and `ui-forms.md`.
+`docs/agents/style-guide.md` is the project's own: the component that plays each part they name, its
+own names, and where it differs, each with the reason. The project's `AGENTS.md` routes any UI work to
+all three.
+
 ## Heavy commands take turns
 
 `files/scripts/test-lock.sh` runs a command under one lock for the whole machine, shared by every
