@@ -170,7 +170,13 @@ export function ReplyBox(props: ReplyBoxProps) {
       accept={file.accept}
       maxSize={file.maxSize}
       value={file.chosen ? [file.chosen] : []}
-      onValueChange={([chosen = null]) => file.onChange(chosen)}
+      onValueChange={([chosen = null]) => {
+        file.onChange(chosen);
+        if (chosen === null && !isTouch) {
+          // The button that took it out leaves with it.
+          field.current?.focus();
+        }
+      }}
       onReject={file.onReject}
     >
       <FileInputDropzone pasteTarget={() => field.current}>{box}</FileInputDropzone>

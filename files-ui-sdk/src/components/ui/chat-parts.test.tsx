@@ -5,7 +5,7 @@ import { useState } from "react";
 import { beforeEach, expect, onTestFinished, test, vi } from "vite-plus/test";
 
 import { VoiceNote } from "#/components/ui/chat-media.tsx";
-import { MessageStatus } from "#/components/ui/chat-message.tsx";
+import { Bubble, MessageStatus } from "#/components/ui/chat-message.tsx";
 import { Chat, ChatItem } from "#/components/ui/chat.tsx";
 import { ConversationRow } from "#/components/ui/conversation-row.tsx";
 import { ReplyBox } from "#/components/ui/reply-box.tsx";
@@ -84,48 +84,76 @@ function layOut(viewport: HTMLElement, scrollHeight: number) {
   Object.defineProperty(viewport, "scrollHeight", { configurable: true, value: scrollHeight });
 }
 
-const messages = (ids: number[]) => (
-  <Chat received={ids} footer={() => null}>
-    {ids.map((id) => (
-      <ChatItem key={id} id={id}>
-        {`mensaje ${id}`}
+const theirs = (...ids: number[]) => ids.map((id) => ({ id, fromMe: false }));
+const ours = (...ids: number[]) => ids.map((id) => ({ id, fromMe: true }));
+const chat = (messages: { id: number; fromMe: boolean }[]) => (
+  <Chat messages={messages} footer={() => null}>
+    {messages.map(({ id }) => (
+      <ChatItem key={id}>
+        <Bubble side="theirs">{`mensaje ${id}`}</Bubble>
       </ChatItem>
     ))}
   </Chat>
 );
+const region = () => screen.getByRole("region", { name: "Mensajes" });
+const said = () => screen.getByRole("status").textContent;
+function scrollTo(top: number) {
+  region().scrollTop = top;
+  fireEvent.scroll(region());
+}
 
 test("the chat follows the newest message until its reader goes up, then counts what arrives", () => {
-  const { rerender } = render(messages([1]));
-  const viewport = screen.getByRole("region", { name: "Mensajes" });
-  layOut(viewport, 400);
-  rerender(messages([1, 2]));
-  expect(viewport.scrollTop).toBe(400);
+  const { rerender } = render(chat(theirs(1)));
+  layOut(region(), 400);
+  expect(said()).toBe("");
+  rerender(chat(theirs(1, 2)));
+  expect(region().scrollTop).toBe(400);
+  expect(said()).toBe("Mensaje nuevo");
   expect(screen.queryByRole("button")).toBeNull();
 
-  viewport.scrollTop = 50;
-  fireEvent.scroll(viewport);
+  scrollTo(50);
   expect(button("Ir al último mensaje").textContent).toBe("");
-  layOut(viewport, 500);
-  rerender(messages([1, 2, 3, 4]));
-  expect(viewport.scrollTop).toBe(50);
+  layOut(region(), 500);
+  rerender(chat([...theirs(1, 2, 3), ...ours(4), ...theirs(5)]));
+  expect(region().scrollTop).toBe(50);
   expect(button("Ir al último mensaje").textContent).toBe("2");
-  expect(screen.getByRole("status").textContent).toBe("2 mensajes nuevos");
+  expect(said()).toBe("2 mensajes nuevos");
 
-  viewport.scrollTop = 400;
-  fireEvent.scroll(viewport);
+  scrollTo(400);
   expect(screen.queryByRole("button")).toBeNull();
-  expect(screen.getByRole("status").textContent).toBe("");
+  expect(said()).toBe("");
 });
 
-test("earlier messages that load above are not counted as new", () => {
-  const { rerender } = render(messages([5]));
-  const viewport = screen.getByRole("region", { name: "Mensajes" });
-  layOut(viewport, 400);
-  rerender(messages([5]));
-  viewport.scrollTop = 50;
-  fireEvent.scroll(viewport);
-  rerender(messages([1, 2, 5]));
-  expect(screen.getByRole("status").textContent).toBe("");
+test("earlier messages that load above are neither counted nor announced as new", () => {
+  const { rerender } = render(chat(ours(5)));
+  layOut(region(), 400);
+  rerender(chat(ours(5)));
+  scrollTo(50);
+  rerender(chat([...theirs(1, 2), ...ours(5)]));
+  expect(said()).toBe("");
+  expect(button("Ir al último mensaje").textContent).toBe("");
+});
+
+test("what is read stays put when something above it changes size", () => {
+  const { rerender } = render(chat(theirs(1, 2, 3)));
+  layOut(region(), 400);
+  const tops = new Map([
+    ["mensaje 1", -30],
+    ["mensaje 2", 20],
+    ["mensaje 3", 60],
+  ]);
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    const top = this.hasAttribute("data-chat-part") ? (tops.get(this.textContent) ?? 0) : 0;
+    return new DOMRect(0, top, 100, 40);
+  });
+  onTestFinished(() => void vi.restoreAllMocks());
+  rerender(chat(theirs(1, 2, 3)));
+  scrollTo(50);
+  // A photo over them took 200px more.
+  tops.set("mensaje 2", 220);
+  layOut(region(), 600);
+  rerender(chat(theirs(1, 2, 3)));
+  expect(region().scrollTop).toBe(250);
 });
 
 function Reply(props: Partial<ReplyBoxProps> & { onSend: () => void; onRecord: () => void }) {
@@ -223,7 +251,7 @@ test("one voice note at a time is heard", async () => {
     play.mockRestore();
     pause.mockRestore();
   });
-  render(
+  const { unmount } = render(
     <>
       <VoiceNote side="theirs" src="/a" seconds={14} />
       <VoiceNote side="ours" src="/b" seconds={65} />
@@ -236,4 +264,42 @@ test("one voice note at a time is heard", async () => {
   expect(names()).toEqual(["Pausar", "Escuchar"]);
   await act(async () => second?.click());
   expect(names()).toEqual(["Escuchar", "Pausar"]);
+
+  // Leaving the conversation stops it too.
+  unmount();
+  expect([...paused.values()]).toEqual([true, true]);
+});
+
+test("a voice note whose length nobody knows says so", () => {
+  render(<VoiceNote side="theirs" src="/a" seconds={null} />);
+  expect(screen.getByText("--:--")).toBeTruthy();
+});
+
+test("taking the file out leaves the focus on the text", () => {
+  function WithFile() {
+    const [chosen, setChosen] = useState<File | null>(new File(["x"], "lista.pdf"));
+    return (
+      <ReplyBox
+        text=""
+        onTextChange={vi.fn()}
+        isSending={false}
+        sendConfirm="Le manda la respuesta"
+        onSend={vi.fn()}
+        file={{
+          label: "Adjuntar",
+          chosen,
+          onChange: setChosen,
+          accept: ["application/pdf"],
+          maxSize: 100,
+          onReject: vi.fn(),
+        }}
+      />
+    );
+  }
+  render(<WithFile />);
+  const remove = button("Quitar el archivo");
+  remove.focus();
+  fireEvent.click(remove);
+  expect(screen.queryByText("lista.pdf")).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Respuesta" }));
 });

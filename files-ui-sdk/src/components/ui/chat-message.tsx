@@ -59,6 +59,7 @@ export const bubbleTone = (side: Side, isWaiting = false) => {
 /** What was said. `isWaiting` is for what has not gone yet. */
 export const Bubble = (props: { side: Side; isWaiting?: boolean; children: ReactNode }) => (
   <div
+    data-chat-part=""
     className={cn(
       "w-fit max-w-4/5 min-w-0 rounded-xl border border-transparent px-3 py-2 text-sm leading-relaxed wrap-anywhere whitespace-pre-wrap",
       bubbleTone(props.side, props.isWaiting),
@@ -70,7 +71,10 @@ export const Bubble = (props: { side: Side; isWaiting?: boolean; children: React
 
 /** Where a message was, such as `Mensaje eliminado`: nothing of what it said. */
 export const RemovedMessage = ({ children }: { children: ReactNode }) => (
-  <div className="flex w-fit max-w-4/5 items-center gap-1.5 rounded-xl border px-3 py-2 text-sm leading-relaxed text-muted-foreground">
+  <div
+    data-chat-part=""
+    className="flex w-fit max-w-4/5 items-center gap-1.5 rounded-xl border px-3 py-2 text-sm leading-relaxed text-muted-foreground"
+  >
     <BanIcon aria-hidden="true" className="size-4 shrink-0" />
     {children}
   </div>

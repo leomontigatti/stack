@@ -15,7 +15,7 @@ import {
 } from "@ui-sdk/react/slider";
 import { cn } from "cn";
 import { FileTextIcon, PauseIcon, PlayIcon, XIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Button } from "#/components/ui/button.tsx";
 import { bubbleTone } from "#/components/ui/chat-message.tsx";
@@ -30,6 +30,7 @@ import { toast } from "#/components/ui/toast.ts";
 export const ChatPhoto = ({ src }: { src: string }) => (
   <DialogRoot>
     <DialogTrigger
+      data-chat-part=""
       aria-label="Ampliar la foto"
       className="w-64 max-w-4/5 cursor-zoom-in overflow-hidden rounded-xl bg-muted outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
     >
@@ -59,6 +60,7 @@ export function ChatFile({ name, href }: { name: string; href: string }) {
   const extension = /\.(\w{1,5})$/.exec(name)?.[1]?.toUpperCase();
   return (
     <ButtonPrimitive
+      data-chat-part=""
       aria-label={`Abrir ${name}`}
       render={<a href={href} target="_blank" rel="noreferrer" />}
       className="flex max-w-4/5 min-w-0 items-center gap-2.5 rounded-xl border px-2.5 py-2 text-sm transition-colors duration-150 outline-none hover:bg-muted focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 motion-reduce:transition-none"
@@ -74,6 +76,9 @@ export function ChatFile({ name, href }: { name: string; href: string }) {
   );
 }
 
+const sayFailed = () =>
+  toast.destructive("No pudimos reproducir el mensaje de voz. Probá de nuevo.");
+
 /** The one being heard: another that starts stops it. */
 let playing: HTMLAudioElement | null = null;
 
@@ -88,7 +93,21 @@ export function VoiceNote(props: {
   const [isPlaying, setPlaying] = useState(false);
   const [at, setAt] = useState(0);
   const [read, setRead] = useState<number | null>(null);
-  const length = read ?? props.seconds ?? 0;
+  const known = read ?? props.seconds;
+  const length = known ?? 0;
+
+  useEffect(() => {
+    const element = audio.current;
+    return () => {
+      // Out of the page it would go on, with nothing to stop it.
+      if (element?.paused === false) {
+        element.pause();
+      }
+      if (playing === element) {
+        playing = null;
+      }
+    };
+  }, []);
 
   function toggle() {
     const element = audio.current;
@@ -106,13 +125,14 @@ export function VoiceNote(props: {
     element.play().catch((error: unknown) => {
       // Another press, or another note, stopped it before it began.
       if (!(error instanceof DOMException && error.name === "AbortError")) {
-        toast.destructive("No pudimos reproducir el mensaje de voz. Probá de nuevo.");
+        sayFailed();
       }
     });
   }
 
   return (
     <div
+      data-chat-part=""
       role="group"
       aria-label="Mensaje de voz"
       className={cn(
@@ -127,6 +147,13 @@ export function VoiceNote(props: {
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
         onEnded={() => setAt(0)}
+        onError={() => {
+          // One that was never asked for says so when it is.
+          if (isPlaying) {
+            setPlaying(false);
+            sayFailed();
+          }
+        }}
         onTimeUpdate={({ currentTarget }) =>
           setAt(currentTarget.ended ? 0 : currentTarget.currentTime)
         }
@@ -175,7 +202,9 @@ export function VoiceNote(props: {
         </SliderControl>
       </Slider>
       {/* As wide as four digits, so the bar holds still. */}
-      <span className="w-9 shrink-0 text-end text-xs">{clockOf(at > 0 ? at : length)}</span>
+      <span className="w-9 shrink-0 text-end text-xs">
+        {at === 0 && known === null ? "--:--" : clockOf(at > 0 ? at : length)}
+      </span>
     </div>
   );
 }

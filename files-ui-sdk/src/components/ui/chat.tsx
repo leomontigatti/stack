@@ -1,3 +1,4 @@
+import { cn } from "cn";
 import { ArrowDownIcon } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -33,29 +34,42 @@ function placeOf(viewport: HTMLElement): Place {
   };
 }
 
-/** The first message in view, and how far it is from the top. */
-function firstInView(viewport: HTMLElement) {
+/** What the reader's place is kept by: a part that starts in view, and how far it is from the top. */
+function anchorOf(viewport: HTMLElement) {
   const top = topOf(viewport);
-  const element = [...viewport.querySelectorAll<HTMLElement>("[data-chat-item]")].find(
-    (item) => item.getBoundingClientRect().bottom >= top,
-  );
-  return element ? { id: element.dataset["chatItem"], offset: topOf(element) - top } : null;
+  const parts = [...viewport.querySelectorAll("[data-chat-part]")];
+  // One that starts above may still grow over it, such as a photo that loads.
+  const part =
+    parts.find((one) => topOf(one) >= top) ??
+    parts.findLast((one) => one.getBoundingClientRect().bottom >= top);
+  return part ? { part, offset: topOf(part) - top } : null;
 }
 
 function useScrollPlace(children: ReactNode) {
   const viewport = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
-  /** What the reader is at, kept there as the rest changes; null while following the newest. */
-  const reading = useRef<ReturnType<typeof firstInView>>(null);
+  /** Kept where it is as the rest changes; null while following the newest. */
+  const anchor = useRef<ReturnType<typeof anchorOf>>(null);
+  /** On its way to the newest, not there yet. */
+  const isJumping = useRef(false);
   const lastTop = useRef(0);
-  const [place, setPlace] = useState<Place>({ above: false, below: false, day: null });
+  /** Null until the newest is in view, as in what a server sends. */
+  const [place, setPlace] = useState<Place | null>(null);
 
   const look = useCallback((element: HTMLElement) => {
     const next = placeOf(element);
     setPlace((last) =>
-      last.above === next.above && last.below === next.below && last.day === next.day ? last : next,
+      last?.above === next.above && last.below === next.below && last.day === next.day
+        ? last
+        : next,
     );
     return next;
+  }, []);
+
+  const jump = useCallback((element: HTMLElement) => {
+    const isStill = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    isJumping.current = !isStill;
+    element.scrollTo({ top: element.scrollHeight, behavior: isStill ? "auto" : "smooth" });
   }, []);
 
   const hold = useCallback(() => {
@@ -63,18 +77,18 @@ function useScrollPlace(children: ReactNode) {
     if (!element) {
       return;
     }
-    const kept = reading.current;
-    if (kept === null) {
-      element.scrollTop = element.scrollHeight;
+    const kept = anchor.current;
+    if (kept?.part.isConnected) {
+      element.scrollTop += topOf(kept.part) - topOf(element) - kept.offset;
+    } else if (isJumping.current) {
+      // The end moved on the way there.
+      jump(element);
     } else {
-      const item = element.querySelector(`[data-chat-item="${CSS.escape(kept.id ?? "")}"]`);
-      if (item) {
-        element.scrollTop += topOf(item) - topOf(element) - kept.offset;
-      }
+      element.scrollTop = element.scrollHeight;
     }
     lastTop.current = element.scrollTop;
     look(element);
-  }, [look]);
+  }, [look, jump]);
 
   // Before the browser paints, so nothing is seen to jump.
   useLayoutEffect(hold, [hold, children]);
@@ -101,41 +115,56 @@ function useScrollPlace(children: ReactNode) {
       const wentUp = element.scrollTop < lastTop.current - 1;
       lastTop.current = element.scrollTop;
       const { below } = look(element);
+      if (!below || wentUp) {
+        isJumping.current = false;
+      }
       // Following ends only by going up: what arrives makes the end further by itself.
       if (!below) {
-        reading.current = null;
-      } else if (wentUp || reading.current !== null) {
-        reading.current = firstInView(element);
+        anchor.current = null;
+      } else if (wentUp || anchor.current !== null) {
+        anchor.current = anchorOf(element);
       }
     },
     scrollToNewest() {
-      reading.current = null;
-      const isStill = matchMedia("(prefers-reduced-motion: reduce)").matches;
-      viewport.current?.scrollTo({
-        top: viewport.current.scrollHeight,
-        behavior: isStill ? "auto" : "smooth",
-      });
+      anchor.current = null;
+      if (viewport.current) {
+        jump(viewport.current);
+      }
     },
   };
 }
 
-/** How many of the contact's messages arrived while the reader was further up. */
-function useUnseen(received: readonly (number | string)[], isAway: boolean) {
-  const newest = received.at(-1);
+/** What a chat has to know of a message, to count and announce those that arrive. */
+interface Arriving {
+  id: number | string;
+  fromMe: boolean;
+}
+
+/** The contact's messages after `id`, of those that came at the end and not of older ones. */
+function receivedAfter(messages: readonly Arriving[], id: Arriving["id"] | undefined) {
+  const index = messages.findIndex((message) => message.id === id);
+  return index === -1 ? [] : messages.slice(index + 1).filter(({ fromMe }) => !fromMe);
+}
+
+/** How many arrived while the reader was further up, and the last to arrive while they were not. */
+function useArrivals(messages: readonly Arriving[], isAway: boolean) {
+  const newest = messages.at(-1)?.id;
   const [seen, setSeen] = useState(newest);
+  const [last, setLast] = useState(newest);
+  const [heard, setHeard] = useState<Arriving["id"] | null>(null);
+  if (last !== newest) {
+    setLast(newest);
+    setHeard(isAway ? null : (receivedAfter(messages, last).at(-1)?.id ?? null));
+  }
   if (!isAway && seen !== newest) {
     setSeen(newest);
   }
-  if (!isAway || seen === newest) {
-    return 0;
-  }
-  const last = seen === undefined ? -1 : received.indexOf(seen);
-  return last === -1 && seen !== undefined ? 0 : received.length - 1 - last;
+  return { unseen: isAway ? receivedAfter(messages, seen).length : 0, heard };
 }
 
 export function Chat(props: {
-  /** The ids of the contact's messages, oldest first: those that arrive out of view are counted. */
-  received: readonly (number | string)[];
+  /** Every message, oldest first: the contact's that arrive are counted and announced. */
+  messages: readonly Arriving[];
   /** Above the oldest message, such as the button that brings the earlier ones. */
   before?: ReactNode;
   /** `ChatItem`s, oldest first. */
@@ -144,7 +173,7 @@ export function Chat(props: {
   footer: (scrollToNewest: () => void) => ReactNode;
 }) {
   const { viewport, content, place, onScroll, scrollToNewest } = useScrollPlace(props.children);
-  const unseen = useUnseen(props.received, place.below);
+  const { unseen, heard } = useArrivals(props.messages, place?.below ?? false);
   const label = "Ir al último mensaje";
   return (
     <>
@@ -155,14 +184,17 @@ export function Chat(props: {
           aria-label="Mensajes"
           tabIndex={0}
           onScroll={onScroll}
-          className="size-full overflow-y-auto overscroll-contain outline-none [overflow-anchor:none] [scrollbar-width:none] focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
+          className={cn(
+            "size-full overflow-y-auto overscroll-contain outline-none [overflow-anchor:none] [scrollbar-width:none] focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset",
+            place === null && "invisible",
+          )}
         >
           <div ref={content} className="flex flex-col gap-6 px-4 py-6">
             {props.before}
             {props.children}
           </div>
         </div>
-        {place.above && (
+        {place?.above && (
           <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0">
             {place.day !== null && (
               <div className="bg-background px-4 pt-2">
@@ -172,7 +204,7 @@ export function Chat(props: {
             <div className="h-6 bg-linear-to-b from-background to-transparent" />
           </div>
         )}
-        {place.below && (
+        {place?.below && (
           <>
             <div
               aria-hidden="true"
@@ -199,6 +231,8 @@ export function Chat(props: {
         )}
         <p role="status" className="sr-only">
           {unseen > 0 && (unseen === 1 ? "1 mensaje nuevo" : `${unseen} mensajes nuevos`)}
+          {/* Keyed, so the same words are said again for the next one. */}
+          {unseen === 0 && heard !== null && <span key={heard}>Mensaje nuevo</span>}
         </p>
       </div>
       {props.footer(scrollToNewest)}
@@ -206,9 +240,9 @@ export function Chat(props: {
   );
 }
 
-/** What the reader's place is kept by, one sender's run of messages; `day` starts a new day. */
-export const ChatItem = (props: { id: number | string; day?: string; children: ReactNode }) => (
-  <div data-chat-item={props.id} className="flex min-w-0 flex-col gap-6">
+/** One sender's run of messages; `day` starts a new day. */
+export const ChatItem = (props: { day?: string; children: ReactNode }) => (
+  <div className="flex min-w-0 flex-col gap-6">
     {props.day !== undefined && (
       <div data-chat-day={props.day}>
         <DayLine label={props.day} />
