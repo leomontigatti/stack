@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 
 import { Button } from "#/components/ui/button.tsx";
 import { EmptyState } from "#/components/ui/empty-state.tsx";
+import { useIsInFrame } from "#/components/ui/sidebar.tsx";
 import { TopBar } from "#/components/ui/top-bar.tsx";
 
 /** A page with only something to say, in the app's frame or, with none, over the whole window. */
@@ -16,9 +17,9 @@ const Notice = (props: {
   title: string;
   description: string;
   children: ReactNode;
-}) => (
-  <div className="flex flex-1 flex-col not-in-[main]:min-h-svh">
-    <TopBar title={props.section} />
+}) => {
+  const isInFrame = useIsInFrame();
+  const notice = (
     <div className="flex flex-1 p-4">
       <EmptyState
         isPage={props.section === undefined}
@@ -29,8 +30,16 @@ const Notice = (props: {
         {props.children}
       </EmptyState>
     </div>
-  </div>
-);
+  );
+  return isInFrame ? (
+    <>
+      <TopBar title={props.section} />
+      {notice}
+    </>
+  ) : (
+    <main className="flex min-h-svh flex-col">{notice}</main>
+  );
+};
 
 export const MissingPage = () => (
   <Notice
@@ -57,9 +66,13 @@ export const MissingRecord = (props: {
   </Notice>
 );
 
-/** A page whose loading failed, for the router's `defaultErrorComponent`. */
+/**
+ * A page whose loading failed, for the router's `defaultErrorComponent`. With no menu around it, it
+ * offers the way home too.
+ */
 export const FailedPage = () => {
   const router = useRouter();
+  const isInFrame = useIsInFrame();
   return (
     <Notice
       icon={TriangleAlertIcon}
@@ -67,6 +80,11 @@ export const FailedPage = () => {
       description="Fijate que tengas internet y probá de nuevo."
     >
       <Button onClick={() => router.invalidate()}>Probar de nuevo</Button>
+      {!isInFrame && (
+        <Button variant="outline" render={<Link to="/" />}>
+          Ir al inicio
+        </Button>
+      )}
     </Notice>
   );
 };

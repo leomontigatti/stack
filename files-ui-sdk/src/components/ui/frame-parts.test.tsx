@@ -17,10 +17,10 @@ import { afterEach, expect, test, vi } from "vite-plus/test";
 import { AccountMenu } from "#/components/ui/account-menu.tsx";
 import { DropdownMenuItem } from "#/components/ui/dropdown-menu.tsx";
 import { FailedPage, MissingRecord } from "#/components/ui/page-notice.tsx";
-import { AppFrame, MainMenu } from "#/components/ui/sidebar.tsx";
+import { AppFrame, MainMenu, MenuLink } from "#/components/ui/sidebar.tsx";
 import type { MenuGroup } from "#/components/ui/sidebar.tsx";
 import { TopBar } from "#/components/ui/top-bar.tsx";
-import { sidebarStartsFolded } from "#/lib/sidebar-state.ts";
+import { rememberSidebar, sidebarStartsFolded } from "#/lib/sidebar-state.ts";
 
 afterEach(() => {
   document.cookie = "sidebar_state=; path=/; max-age=0";
@@ -100,6 +100,13 @@ test("a page's count is said with its name, and zero says nothing", async () => 
   expect(beside().getByRole("link", { name: "Avisos" }).textContent.trim()).toBe("Avisos");
 });
 
+test("only the page's own link is marked, not a shortcut to it", async () => {
+  await open(null, { footer: <MenuLink {...page("Computadora")} isShortcut /> });
+  const marked = (name: string) =>
+    beside().getByRole("link", { name }).getAttribute("aria-current");
+  expect([marked("Inicio"), marked("Computadora")]).toEqual(["page", null]);
+});
+
 test("a folder opens its entries, and unfolds the menu to show them", async () => {
   const scroll = vi.fn();
   Element.prototype.scrollIntoView = scroll;
@@ -120,6 +127,24 @@ test("a folder opens its entries, and unfolds the menu to show them", async () =
 
   fireEvent.click(beside().getByRole("button", { name: "WhatsApp" }));
   await waitFor(() => expect(beside().queryByRole("link", { name: "Plantillas" })).toBeNull());
+});
+
+test("a folder in a phone's menu leaves the computer's as it was left", async () => {
+  const folder = {
+    label: "WhatsApp",
+    icon: HouseIcon,
+    entries: [{ label: "Plantillas", to: "/x" }],
+  };
+  rememberSidebar(true);
+  await open(<TopBar />, {
+    startsFolded: true,
+    menu: <MainMenu groups={[{ label: "", items: [folder] } as never]} />,
+  });
+  fireEvent.click(button("Abrir menú"));
+  const sheet = within(await screen.findByRole("dialog", { name: "Menú" }));
+  fireEvent.click(sheet.getByRole("button", { name: "WhatsApp" }));
+  expect(sheet.getByRole("link", { name: "Plantillas" })).toBeTruthy();
+  expect(sidebarStartsFolded()).toBe(true);
 });
 
 test("a phone's menu is a sheet, which any navigation closes", async () => {
@@ -204,6 +229,8 @@ test("a page that failed to load tries again", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   render(<RouterProvider router={router as never} />);
   await screen.findByRole("heading", { name: "No pudimos cargar esta página" });
+  // No menu is around it here, so it is the page's landmark and has the way home.
+  expect(within(screen.getByRole("main")).getByRole("link", { name: "Ir al inicio" })).toBeTruthy();
   isDown = false;
   fireEvent.click(button("Probar de nuevo"));
   await screen.findByText("Todo bien");

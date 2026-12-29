@@ -116,7 +116,8 @@ inset on the sidebar's background.
   do first, then past a separator `Archivar` or `Eliminar` in red. Each item leads with an icon. On a
   phone each shows only its icon.
 - **A page that is not there, or that failed to load, says so inside the shell**, as an empty state
-  with one button: `Ir al inicio`, `Volver a Clientes` for a missing record, `Probar de nuevo`.
+  with one button: `Ir al inicio`, `Volver a Clientes` for a missing record, `Probar de nuevo`. With no shell
+  around it, a failed page offers `Ir al inicio` too.
 - **A page alone in its card**, such as sign-in, is titled by the card, on the sidebar's grey.
 - **A navigation that waits shows a thin bar across the top**, only after 160ms. A page has no
   skeleton or spinner of its own.

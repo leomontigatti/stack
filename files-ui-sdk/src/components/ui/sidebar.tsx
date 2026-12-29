@@ -1,6 +1,5 @@
-import { useRouter, useRouterState } from "@tanstack/react-router";
+import { Link, createLink, useRouter, useRouterState } from "@tanstack/react-router";
 import type { LinkProps } from "@tanstack/react-router";
-import { Link } from "@tanstack/react-router";
 import { Button as ButtonPart } from "@ui-sdk/react/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { cn } from "cn";
@@ -26,6 +25,7 @@ interface Frame {
 }
 
 const FrameContext = createContext<Frame | null>(null);
+export const useIsInFrame = () => useContext(FrameContext) !== null;
 
 /** Where the menu is drawn: beside the page, there with its icons alone, or in a phone's sheet. */
 const PlaceContext = createContext<"beside" | "folded" | "sheet">("beside");
@@ -252,6 +252,11 @@ export const CornerDot = ({ className }: { className: string }) => (
   />
 );
 
+/** The router marks every link to the page that is open, whatever its props say. */
+const UnmarkedLink = createLink((props: ComponentProps<"a">) => (
+  <a {...props} aria-current={undefined} />
+));
+
 type Path = NonNullable<LinkProps["to"]>;
 
 /** A row that opens a page, and is marked on it. A button part too: the assistant sees only UI SDK's. */
@@ -268,12 +273,17 @@ export const MenuLink = (
     <li>
       <MenuRow
         {...row}
-        className={
-          isShortcut
-            ? "aria-[current=page]:not-hover:bg-transparent aria-[current=page]:font-normal"
-            : undefined
+        render={
+          <ButtonPart
+            render={
+              isShortcut ? (
+                <UnmarkedLink to={to} />
+              ) : (
+                <Link to={to} activeOptions={{ exact: to === "/" }} />
+              )
+            }
+          />
         }
-        render={<ButtonPart render={<Link to={to} activeOptions={{ exact: to === "/" }} />} />}
       >
         <Icon aria-hidden="true" />
       </MenuRow>
@@ -387,7 +397,10 @@ function Folder({ folder }: { folder: MenuFolder }) {
     <Collapsible
       open={isOpen && !isFolded}
       onOpenChange={(next) => {
-        frame?.fold(false);
+        // Only the folded menu: a phone's sheet leaves alone what this browser keeps.
+        if (isFolded) {
+          frame?.fold(false);
+        }
         setOpen(next);
         setRevealing(next);
       }}
