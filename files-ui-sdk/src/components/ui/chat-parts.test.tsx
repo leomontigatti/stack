@@ -1,0 +1,239 @@
+// @vitest-environment jsdom
+import "#/test-support/jsdom.ts";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
+import { beforeEach, expect, onTestFinished, test, vi } from "vite-plus/test";
+
+import { VoiceNote } from "#/components/ui/chat-media.tsx";
+import { MessageStatus } from "#/components/ui/chat-message.tsx";
+import { Chat, ChatItem } from "#/components/ui/chat.tsx";
+import { ConversationRow } from "#/components/ui/conversation-row.tsx";
+import { ReplyBox } from "#/components/ui/reply-box.tsx";
+import type { ReplyBoxProps } from "#/components/ui/reply-box.tsx";
+import { ViewButtons } from "#/components/ui/view-buttons.tsx";
+
+let isTouch = false;
+beforeEach(() => {
+  isTouch = false;
+  vi.stubGlobal("matchMedia", () => ({
+    matches: isTouch,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+});
+
+const button = (name: string) => screen.getByRole("button", { name });
+
+test("a view stays on when pressed again, and says how many it holds only when there are any", () => {
+  const onChange = vi.fn();
+  render(
+    <ViewButtons
+      label="Vistas"
+      value="all"
+      views={[
+        { value: "all", label: "Todas" },
+        { value: "unread", label: "Sin leer", count: 2, isUrgent: true },
+        { value: "hidden", label: "Ocultas", count: 0 },
+      ]}
+      onChange={onChange}
+    />,
+  );
+  expect(button("Todas").getAttribute("aria-pressed")).toBe("true");
+  expect(button("Ocultas").textContent).toBe("Ocultas");
+  fireEvent.click(button("Todas"));
+  expect(onChange).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: /^Sin leer\s?2$/ }));
+  expect(onChange).toHaveBeenCalledWith("unread");
+});
+
+test("a conversation is one link, which says who, what and how many unread", () => {
+  render(
+    <ConversationRow
+      link={<a href="/uno" />}
+      name="Nora Ejemplo"
+      title="Nora Ejemplo"
+      preview="¿Puede ser el jueves?"
+      time="10:42"
+      unread={2}
+      status={<MessageStatus state="read" label="Leído" isShort />}
+    />,
+  );
+  const name = screen.getByRole("link").textContent;
+  expect(name).toContain("Nora Ejemplo");
+  expect(name).toContain("¿Puede ser el jueves?");
+  expect(name).toContain("2 sin leer");
+  expect(screen.getByRole("img", { name: "Leído" })).toBeTruthy();
+});
+
+test("a status is an icon with a name, written out when the message may not have gone", () => {
+  render(
+    <>
+      <MessageStatus state="read" label="Leído" />
+      <MessageStatus state="failed" label="No salió" />
+      <MessageStatus state="unconfirmed" label="Puede haber salido" />
+    </>,
+  );
+  expect(screen.getByRole("img", { name: "Leído" }).textContent).toBe("");
+  expect(screen.getByText("No salió")).toBeTruthy();
+  expect(screen.getByText("Puede haber salido")).toBeTruthy();
+});
+
+/** Gives the chat a height, which jsdom has not: `top` is where its reader is. */
+function layOut(viewport: HTMLElement, scrollHeight: number) {
+  Object.defineProperty(viewport, "clientHeight", { configurable: true, value: 100 });
+  Object.defineProperty(viewport, "scrollHeight", { configurable: true, value: scrollHeight });
+}
+
+const messages = (ids: number[]) => (
+  <Chat received={ids} footer={() => null}>
+    {ids.map((id) => (
+      <ChatItem key={id} id={id}>
+        {`mensaje ${id}`}
+      </ChatItem>
+    ))}
+  </Chat>
+);
+
+test("the chat follows the newest message until its reader goes up, then counts what arrives", () => {
+  const { rerender } = render(messages([1]));
+  const viewport = screen.getByRole("region", { name: "Mensajes" });
+  layOut(viewport, 400);
+  rerender(messages([1, 2]));
+  expect(viewport.scrollTop).toBe(400);
+  expect(screen.queryByRole("button")).toBeNull();
+
+  viewport.scrollTop = 50;
+  fireEvent.scroll(viewport);
+  expect(button("Ir al último mensaje").textContent).toBe("");
+  layOut(viewport, 500);
+  rerender(messages([1, 2, 3, 4]));
+  expect(viewport.scrollTop).toBe(50);
+  expect(button("Ir al último mensaje").textContent).toBe("2");
+  expect(screen.getByRole("status").textContent).toBe("2 mensajes nuevos");
+
+  viewport.scrollTop = 400;
+  fireEvent.scroll(viewport);
+  expect(screen.queryByRole("button")).toBeNull();
+  expect(screen.getByRole("status").textContent).toBe("");
+});
+
+test("earlier messages that load above are not counted as new", () => {
+  const { rerender } = render(messages([5]));
+  const viewport = screen.getByRole("region", { name: "Mensajes" });
+  layOut(viewport, 400);
+  rerender(messages([5]));
+  viewport.scrollTop = 50;
+  fireEvent.scroll(viewport);
+  rerender(messages([1, 2, 5]));
+  expect(screen.getByRole("status").textContent).toBe("");
+});
+
+function Reply(props: Partial<ReplyBoxProps> & { onSend: () => void; onRecord: () => void }) {
+  const [text, setText] = useState("");
+  const [isOpen, setOpen] = useState(false);
+  return (
+    <ReplyBox
+      text={text}
+      onTextChange={setText}
+      isSending={props.isSending ?? false}
+      sendConfirm="Le manda la respuesta"
+      onSend={props.onSend}
+      voice={{
+        isOpen,
+        seconds: isOpen ? 8 : null,
+        isCutShort: false,
+        isBusy: false,
+        sendConfirm: "Le manda la voz",
+        onRecord: () => {
+          setOpen(true);
+          props.onRecord();
+        },
+        onDiscard: () => setOpen(false),
+        onSend: props.onSend,
+      }}
+    />
+  );
+}
+
+test("the microphone gives its place to the send button once something is written", () => {
+  const onSend = vi.fn();
+  render(<Reply onSend={onSend} onRecord={vi.fn()} />);
+  const field = screen.getByRole("textbox", { name: "Respuesta" });
+  expect(screen.queryByRole("button", { name: "Enviar" })).toBeNull();
+  fireEvent.input(field, { target: { value: "  " } });
+  fireEvent.keyDown(field, { key: "Enter" });
+  expect(onSend).not.toHaveBeenCalled();
+
+  fireEvent.input(field, { target: { value: "Sí" } });
+  expect(screen.queryByRole("button", { name: "Grabar un mensaje de voz" })).toBeNull();
+  fireEvent.click(button("Enviar"));
+  expect(onSend).toHaveBeenCalledTimes(1);
+  expect(document.activeElement).toBe(field);
+});
+
+test("Enter sends with a keyboard and only adds a line by touch", () => {
+  const onSend = vi.fn();
+  const first = render(<Reply onSend={onSend} onRecord={vi.fn()} />);
+  const type = () => {
+    const field = screen.getByRole("textbox", { name: "Respuesta" });
+    fireEvent.input(field, { target: { value: "Sí" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+  };
+  type();
+  expect(onSend).toHaveBeenCalledTimes(1);
+  first.unmount();
+  isTouch = true;
+  render(<Reply onSend={onSend} onRecord={vi.fn()} />);
+  type();
+  expect(onSend).toHaveBeenCalledTimes(1);
+});
+
+test("recording takes the box's place, and the focus never gets lost", () => {
+  render(<Reply onSend={vi.fn()} onRecord={vi.fn()} />);
+  fireEvent.click(button("Grabar un mensaje de voz"));
+  expect(screen.getByText("Grabando")).toBeTruthy();
+  expect(screen.getByText("0:08")).toBeTruthy();
+  expect(document.activeElement).toBe(button("Enviar el mensaje de voz"));
+  fireEvent.click(button("Descartar el mensaje de voz"));
+  expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Respuesta" }));
+});
+
+test("one voice note at a time is heard", async () => {
+  const paused = new Map<HTMLMediaElement, boolean>();
+  const isPaused = vi
+    .spyOn(HTMLMediaElement.prototype, "paused", "get")
+    .mockImplementation(function (this: HTMLMediaElement) {
+      return paused.get(this) ?? true;
+    });
+  const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (
+    this: HTMLMediaElement,
+  ) {
+    paused.set(this, false);
+    this.dispatchEvent(new Event("play"));
+    return Promise.resolve();
+  });
+  const pause = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(function (
+    this: HTMLMediaElement,
+  ) {
+    paused.set(this, true);
+    this.dispatchEvent(new Event("pause"));
+  });
+  onTestFinished(() => {
+    isPaused.mockRestore();
+    play.mockRestore();
+    pause.mockRestore();
+  });
+  render(
+    <>
+      <VoiceNote side="theirs" src="/a" seconds={14} />
+      <VoiceNote side="ours" src="/b" seconds={65} />
+    </>,
+  );
+  expect(screen.getByText("1:05")).toBeTruthy();
+  const names = () => screen.getAllByRole("button").map((one) => one.getAttribute("aria-label"));
+  const [first, second] = screen.getAllByRole("button");
+  await act(async () => first?.click());
+  expect(names()).toEqual(["Pausar", "Escuchar"]);
+  await act(async () => second?.click());
+  expect(names()).toEqual(["Escuchar", "Pausar"]);
+});
