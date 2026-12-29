@@ -119,13 +119,13 @@ async function openOnPage(dialog: React.ReactNode) {
 test("leaving the page asks before losing what was written, each time", async () => {
   const router = await openOnPage(<FormDialog onClose={() => {}} />);
   write("Bea");
-  void router.navigate({ to: "/" as never });
+  void router.navigate({ to: "/" });
   await screen.findByRole("group", { name: "¿Descartar los cambios?" });
   press("Seguir editando");
   expect(nameBox()).toHaveProperty("value", "Bea");
   expect(router.state.location.pathname).toBe("/clientes");
 
-  void router.navigate({ to: "/" as never });
+  void router.navigate({ to: "/" });
   await screen.findByRole("group", { name: "¿Descartar los cambios?" });
   press("Descartar");
   await screen.findByText("Inicio");
