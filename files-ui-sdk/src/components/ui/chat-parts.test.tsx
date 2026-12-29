@@ -86,8 +86,8 @@ function layOut(viewport: HTMLElement, scrollHeight: number) {
 
 const theirs = (...ids: number[]) => ids.map((id) => ({ id, fromMe: false }));
 const ours = (...ids: number[]) => ids.map((id) => ({ id, fromMe: true }));
-const chat = (messages: { id: number; fromMe: boolean }[]) => (
-  <Chat messages={messages} footer={() => null}>
+const chat = (messages: { id: number; fromMe: boolean }[], before?: string) => (
+  <Chat messages={messages} before={before} footer={() => null}>
     {messages.map(({ id }) => (
       <ChatItem key={id}>
         <ChatMessage id={id} side="theirs">
@@ -127,9 +127,9 @@ test("the chat follows the newest message until its reader goes up, then counts 
 });
 
 test("earlier messages that load above are neither counted nor announced as new", () => {
-  const { rerender } = render(chat(ours(5)));
+  const { rerender } = render(chat(ours(5), "Anteriores"));
   layOut(region(), 400);
-  rerender(chat(ours(5)));
+  rerender(chat(ours(5), "Anteriores"));
   scrollTo(50);
   rerender(chat([...theirs(1, 2), ...ours(5)]));
   expect(said()).toBe("");
@@ -144,6 +144,13 @@ test("a message that arrives before a reply still waiting to go is new all the s
   scrollTo(50);
   rerender(chat([...theirs(1, 2, 3), ...ours(9)]));
   expect(said()).toBe("1 mensaje nuevo");
+});
+
+test("the contact's first message is new even above a reply still waiting to go", () => {
+  const { rerender } = render(chat(ours(9)));
+  layOut(region(), 400);
+  rerender(chat([...theirs(1), ...ours(9)]));
+  expect(said()).toBe("Mensaje nuevo");
 });
 
 /** Puts each message at its height in the chat, whose viewport is 100px high. */

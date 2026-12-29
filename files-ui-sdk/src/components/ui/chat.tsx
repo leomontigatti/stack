@@ -173,26 +173,32 @@ interface Arriving {
   fromMe: boolean;
 }
 
+interface Shown {
+  messages: readonly Arriving[];
+  /** Whether older ones could still load: if not, one above them all has just arrived. */
+  hasEarlier: boolean;
+}
+
 /**
  * The contact's messages that were not there before, but for the older ones that loaded above. One
  * may come before the last: a reply of ours that has not gone yet stays at the end.
  */
-function arrivedSince(before: readonly Arriving[], messages: readonly Arriving[]) {
-  const known = new Set(before.map(({ id }) => id));
-  const first = messages.findIndex(({ id }) => known.has(id));
+function arrivedSince(last: Shown, messages: readonly Arriving[]) {
+  const known = new Set(last.messages.map(({ id }) => id));
+  const first = last.hasEarlier ? messages.findIndex(({ id }) => known.has(id)) : 0;
   return first === -1
     ? []
     : messages.slice(first).filter(({ id, fromMe }) => !fromMe && !known.has(id));
 }
 
 /** How many arrived while the reader was further up, and the last to arrive while they were not. */
-function useArrivals(messages: readonly Arriving[], isAway: boolean) {
-  const [last, setLast] = useState(messages);
+function useArrivals({ messages, hasEarlier }: Shown, isAway: boolean) {
+  const [last, setLast] = useState<Shown>({ messages, hasEarlier });
   const [unseen, setUnseen] = useState(0);
   const [heard, setHeard] = useState<Arriving["id"] | null>(null);
-  if (last !== messages) {
+  if (last.messages !== messages) {
     const arrived = arrivedSince(last, messages);
-    setLast(messages);
+    setLast({ messages, hasEarlier });
     if (isAway) {
       setUnseen(unseen + arrived.length);
       setHeard(null);
@@ -209,7 +215,7 @@ function useArrivals(messages: readonly Arriving[], isAway: boolean) {
 export function Chat(props: {
   /** Every message, oldest first: the contact's that arrive are counted and announced. */
   messages: readonly Arriving[];
-  /** Above the oldest message, such as the button that brings the earlier ones. */
+  /** The button that brings the earlier messages, above the oldest; nothing once all are here. */
   before?: ReactNode;
   /** `ChatItem`s, oldest first. */
   children: ReactNode;
@@ -217,7 +223,10 @@ export function Chat(props: {
   footer: (scrollToNewest: () => void) => ReactNode;
 }) {
   const { viewport, content, place, onScroll, scrollToNewest } = useScrollPlace(props.children);
-  const { unseen, heard } = useArrivals(props.messages, place?.below ?? false);
+  const { unseen, heard } = useArrivals(
+    { messages: props.messages, hasEarlier: Boolean(props.before) },
+    place?.below ?? false,
+  );
   const label = "Ir al último mensaje";
   return (
     <>
