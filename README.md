@@ -104,8 +104,12 @@ A project that takes the library also lists what its components import: `libphon
 value and reports the next, and the `Field` around it takes the label and the problem, so a project
 binds them to its own forms.
 
+Its look is `src/theme.css`, which a project's own `src/styles.css` imports before anything of its own; the
+project lists `tailwindcss`, `tw-animate-css` and `@fontsource-variable/inter` for it.
+
 The project's root renders `<Toaster />` once, and `toast` then works from anywhere. A form in a
-`Dialog` calls `useDialogForm` with what it holds, which is what makes closing it ask first. A
+`Dialog` calls `useDialogForm` with what it holds, which is what makes closing it, or leaving the page, ask first;
+an app that reloads itself, as when the session ends, calls `leaveWithoutAsking` (`src/lib/leaving.ts`) before. A
 `DataTable` shows a list's page and reports what is pressed: `useList` keeps that for a list that is in
 the browser whole, and one the server searches or pages keeps its own.
 
