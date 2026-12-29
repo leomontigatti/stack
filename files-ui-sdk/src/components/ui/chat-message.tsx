@@ -4,10 +4,11 @@ import {
   CheckCheckIcon,
   CheckIcon,
   CircleAlertIcon,
-  CircleHelpIcon,
   ClockIcon,
+  TriangleAlertIcon,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import { cloneElement } from "react";
 import type { ReactNode } from "react";
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "#/components/ui/tooltip.tsx";
@@ -99,35 +100,41 @@ const looks: Record<MessageState, { icon: LucideIcon; tone: string }> = {
   delivered: { icon: CheckCheckIcon, tone: "" },
   read: { icon: CheckCheckIcon, tone: "text-sky-600 dark:text-sky-400" },
   failed: { icon: CircleAlertIcon, tone: "text-destructive" },
-  unconfirmed: { icon: CircleHelpIcon, tone: "text-warning-foreground" },
+  unconfirmed: { icon: TriangleAlertIcon, tone: "text-warning-foreground" },
 };
 
 /**
  * What became of our message, as WhatsApp's ticks. In the chat a tooltip says it, and one that
- * failed or may have is written out; `isShort`, for a list's row, only a screen reader hears it.
+ * failed or may have is written out, its tooltip being the `hint` of what to do; `isShort`, for a
+ * list's row, only a screen reader hears it.
  */
-export function MessageStatus(props: { state: MessageState; label: string; isShort?: boolean }) {
-  const { state, label, isShort = false } = props;
+export function MessageStatus(props: {
+  state: MessageState;
+  label: string;
+  hint?: string;
+  isShort?: boolean;
+}) {
+  const { state, label, hint, isShort = false } = props;
   const { icon: Icon, tone } = looks[state];
+  const isWritten = !isShort && (state === "failed" || state === "unconfirmed");
   const className = cn("inline-flex shrink-0 items-center gap-1", tone);
-  const icon = <Icon aria-hidden="true" className="size-4 shrink-0" />;
-  if (!isShort && (state === "failed" || state === "unconfirmed")) {
-    return (
-      <span className={cn(className, "shrink")}>
-        {icon}
-        {label}
-      </span>
-    );
+  const mark = (
+    <>
+      <Icon aria-hidden="true" className="size-4 shrink-0" />
+      {isWritten && label}
+    </>
+  );
+  const tip = isWritten ? hint : label;
+  // A screen reader hears the hint too: what is written alone says nothing of it.
+  const name = isWritten && hint !== undefined ? `${label}. ${hint}` : label;
+  const root = <span role={isWritten ? "note" : "img"} aria-label={name} className={className} />;
+  if (isShort || tip === undefined) {
+    return cloneElement(root, undefined, mark);
   }
-  const ticks = <span role="img" aria-label={label} className={className} />;
-  return isShort ? (
-    <span role="img" aria-label={label} className={className}>
-      {icon}
-    </span>
-  ) : (
+  return (
     <Tooltip>
-      <TooltipTrigger render={ticks}>{icon}</TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
+      <TooltipTrigger render={root}>{mark}</TooltipTrigger>
+      <TooltipContent>{tip}</TooltipContent>
     </Tooltip>
   );
 }

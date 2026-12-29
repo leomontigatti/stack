@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 
 import { Badge } from "#/components/ui/badge.tsx";
 import { Button } from "#/components/ui/button.tsx";
+import type { Side } from "#/components/ui/chat-message.tsx";
 import { IconTooltip } from "#/components/ui/icon-tooltip.tsx";
 
 // The messages of a conversation: it opens at the newest and follows it, unless the reader went
@@ -34,22 +35,49 @@ function placeOf(viewport: HTMLElement): Place {
   };
 }
 
-/** What the reader's place is kept by: a part that starts in view, and how far it is from the top. */
-function anchorOf(viewport: HTMLElement) {
-  const top = topOf(viewport);
+/** What the reader's place is kept by, and how far it is from the top. */
+interface Anchor {
+  /** A part that starts in view: one that starts above may still grow over it, as a photo that loads. */
+  part: Element;
+  offset: number;
+  /** Its message, whose parts React makes anew when its run is split. */
+  id: string | undefined;
+  messageOffset: number;
+}
+
+function anchorOf(viewport: HTMLElement): Anchor | null {
+  const { top, bottom } = viewport.getBoundingClientRect();
   const parts = [...viewport.querySelectorAll("[data-chat-part]")];
-  // One that starts above may still grow over it, such as a photo that loads.
   const part =
-    parts.find((one) => topOf(one) >= top) ??
-    parts.findLast((one) => one.getBoundingClientRect().bottom >= top);
-  return part ? { part, offset: topOf(part) - top } : null;
+    parts.find((one) => topOf(one) >= top && topOf(one) < bottom) ??
+    parts.findLast((one) => topOf(one) < top);
+  if (!part) {
+    return null;
+  }
+  const message = part.closest<HTMLElement>("[data-chat-message]");
+  return {
+    part,
+    offset: topOf(part) - top,
+    id: message?.dataset["chatMessage"],
+    messageOffset: topOf(message ?? part) - top,
+  };
+}
+
+/** How far what the reader was at has moved; null when it is gone. */
+function movedBy(viewport: HTMLElement, { part, offset, id, messageOffset }: Anchor) {
+  if (part.isConnected) {
+    return topOf(part) - topOf(viewport) - offset;
+  }
+  const again = viewport.querySelector(`[data-chat-message="${CSS.escape(id ?? "")}"]`);
+  return again ? topOf(again) - topOf(viewport) - messageOffset : null;
 }
 
 function useScrollPlace(children: ReactNode) {
   const viewport = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
-  /** Kept where it is as the rest changes; null while following the newest. */
-  const anchor = useRef<ReturnType<typeof anchorOf>>(null);
+  const isFollowing = useRef(true);
+  /** Kept where it is as the rest changes, while not following. */
+  const anchor = useRef<Anchor>(null);
   /** On its way to the newest, not there yet. */
   const isJumping = useRef(false);
   const lastTop = useRef(0);
@@ -77,9 +105,11 @@ function useScrollPlace(children: ReactNode) {
     if (!element) {
       return;
     }
-    const kept = anchor.current;
-    if (kept?.part.isConnected) {
-      element.scrollTop += topOf(kept.part) - topOf(element) - kept.offset;
+    if (!isFollowing.current) {
+      if (anchor.current) {
+        element.scrollTop += movedBy(element, anchor.current) ?? 0;
+      }
+      anchor.current = anchorOf(element);
     } else if (isJumping.current) {
       // The end moved on the way there.
       jump(element);
@@ -120,13 +150,16 @@ function useScrollPlace(children: ReactNode) {
       }
       // Following ends only by going up: what arrives makes the end further by itself.
       if (!below) {
-        anchor.current = null;
-      } else if (wentUp || anchor.current !== null) {
+        isFollowing.current = true;
+      } else if (wentUp) {
+        isFollowing.current = false;
+      }
+      if (!isFollowing.current) {
         anchor.current = anchorOf(element);
       }
     },
     scrollToNewest() {
-      anchor.current = null;
+      isFollowing.current = true;
       if (viewport.current) {
         jump(viewport.current);
       }
@@ -140,26 +173,37 @@ interface Arriving {
   fromMe: boolean;
 }
 
-/** The contact's messages after `id`, of those that came at the end and not of older ones. */
-function receivedAfter(messages: readonly Arriving[], id: Arriving["id"] | undefined) {
-  const index = messages.findIndex((message) => message.id === id);
-  return index === -1 ? [] : messages.slice(index + 1).filter(({ fromMe }) => !fromMe);
+/**
+ * The contact's messages that were not there before, but for the older ones that loaded above. One
+ * may come before the last: a reply of ours that has not gone yet stays at the end.
+ */
+function arrivedSince(before: readonly Arriving[], messages: readonly Arriving[]) {
+  const known = new Set(before.map(({ id }) => id));
+  const first = messages.findIndex(({ id }) => known.has(id));
+  return first === -1
+    ? []
+    : messages.slice(first).filter(({ id, fromMe }) => !fromMe && !known.has(id));
 }
 
 /** How many arrived while the reader was further up, and the last to arrive while they were not. */
 function useArrivals(messages: readonly Arriving[], isAway: boolean) {
-  const newest = messages.at(-1)?.id;
-  const [seen, setSeen] = useState(newest);
-  const [last, setLast] = useState(newest);
+  const [last, setLast] = useState(messages);
+  const [unseen, setUnseen] = useState(0);
   const [heard, setHeard] = useState<Arriving["id"] | null>(null);
-  if (last !== newest) {
-    setLast(newest);
-    setHeard(isAway ? null : (receivedAfter(messages, last).at(-1)?.id ?? null));
+  if (last !== messages) {
+    const arrived = arrivedSince(last, messages);
+    setLast(messages);
+    if (isAway) {
+      setUnseen(unseen + arrived.length);
+      setHeard(null);
+    } else {
+      setHeard(arrived.at(-1)?.id ?? heard);
+    }
   }
-  if (!isAway && seen !== newest) {
-    setSeen(newest);
+  if (!isAway && unseen !== 0) {
+    setUnseen(0);
   }
-  return { unseen: isAway ? receivedAfter(messages, seen).length : 0, heard };
+  return { unseen: isAway ? unseen : 0, heard };
 }
 
 export function Chat(props: {
@@ -248,6 +292,19 @@ export const ChatItem = (props: { day?: string; children: ReactNode }) => (
         <DayLine label={props.day} />
       </div>
     )}
+    {props.children}
+  </div>
+);
+
+/** One message of a run, with all it brings: its words, a photo, reactions. */
+export const ChatMessage = (props: { id: number | string; side: Side; children: ReactNode }) => (
+  <div
+    data-chat-message={props.id}
+    className={cn(
+      "flex w-full min-w-0 flex-col gap-2",
+      props.side === "ours" ? "items-end" : "items-start",
+    )}
+  >
     {props.children}
   </div>
 );

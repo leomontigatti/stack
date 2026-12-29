@@ -209,8 +209,9 @@ someone does next. These states look the same in every project; a project lists 
 - **One sender's messages in a row are a run**, each less than 5 minutes after the last, on one day, and
   on our side in one status. It has one footer, under its last message: on our side who sent it, by icon
   and name, then the time and the status as WhatsApp's ticks; on the contact's, the time.
-- **A tooltip names the ticks; a message that failed, or may have, says so in words** beside its icon,
-  with what to do when there is something.
+- **A tooltip names the ticks; a message that failed, or may have, says so in a few words** beside its
+  icon: `No enviado` in red, `Sin confirmar` with a warning triangle. What to do about it is the
+  tooltip's.
 - **A message that was deleted or withdrawn stays where it was** as an outlined line with the `ban`
   icon, `Mensaje eliminado`, and nothing of what it said.
 - **A photo and a voice note are in the chat, in place**: a press shows the photo whole, over the

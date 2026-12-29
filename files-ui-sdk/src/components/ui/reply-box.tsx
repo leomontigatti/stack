@@ -15,7 +15,7 @@ import {
   Trash2Icon,
   XIcon,
 } from "lucide-react";
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import type { ComponentProps, ReactNode } from "react";
 
 import { Button } from "#/components/ui/button.tsx";
@@ -93,16 +93,21 @@ interface VoiceReply {
 export function ReplyBox(props: ReplyBoxProps) {
   const { file, voice } = props;
   const field = useRef<HTMLTextAreaElement>(null);
+  const attach = useRef<HTMLButtonElement>(null);
   const isTouch = useIsTouch();
+  /** For when the button that was pressed leaves. By touch, not to the text: that opens the keyboard. */
+  const keepFocus = useCallback(
+    () => (isTouch ? attach.current : field.current)?.focus(),
+    [isTouch],
+  );
   const isRecording = voice?.isOpen ?? false;
   const wasRecording = useRef(isRecording);
   useEffect(() => {
-    // The button that was pressed left with the recording. Not by touch: it would open the keyboard.
-    if (wasRecording.current && !isRecording && !isTouch) {
-      field.current?.focus();
+    if (wasRecording.current && !isRecording) {
+      keepFocus();
     }
     wasRecording.current = isRecording;
-  }, [isRecording, isTouch]);
+  }, [isRecording, keepFocus]);
 
   if (voice?.isOpen) {
     return <VoiceBox {...voice} />;
@@ -128,6 +133,7 @@ export function ReplyBox(props: ReplyBoxProps) {
           label={file.label}
           render={
             <FileInputTrigger
+              ref={attach}
               aria-label={file.label}
               render={<Button variant="ghost" size="icon" className="rounded-full" />}
             />
@@ -172,9 +178,8 @@ export function ReplyBox(props: ReplyBoxProps) {
       value={file.chosen ? [file.chosen] : []}
       onValueChange={([chosen = null]) => {
         file.onChange(chosen);
-        if (chosen === null && !isTouch) {
-          // The button that took it out leaves with it.
-          field.current?.focus();
+        if (chosen === null) {
+          keepFocus();
         }
       }}
       onReject={file.onReject}

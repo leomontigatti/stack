@@ -6,7 +6,7 @@ import { beforeEach, expect, onTestFinished, test, vi } from "vite-plus/test";
 
 import { VoiceNote } from "#/components/ui/chat-media.tsx";
 import { Bubble, MessageStatus } from "#/components/ui/chat-message.tsx";
-import { Chat, ChatItem } from "#/components/ui/chat.tsx";
+import { Chat, ChatItem, ChatMessage } from "#/components/ui/chat.tsx";
 import { ConversationRow } from "#/components/ui/conversation-row.tsx";
 import { ReplyBox } from "#/components/ui/reply-box.tsx";
 import type { ReplyBoxProps } from "#/components/ui/reply-box.tsx";
@@ -69,13 +69,13 @@ test("a status is an icon with a name, written out when the message may not have
   render(
     <>
       <MessageStatus state="read" label="Leído" />
-      <MessageStatus state="failed" label="No salió" />
-      <MessageStatus state="unconfirmed" label="Puede haber salido" />
+      <MessageStatus state="failed" label="No enviado" />
+      <MessageStatus state="unconfirmed" label="Sin confirmar" hint="Fijate en el teléfono" />
     </>,
   );
   expect(screen.getByRole("img", { name: "Leído" }).textContent).toBe("");
-  expect(screen.getByText("No salió")).toBeTruthy();
-  expect(screen.getByText("Puede haber salido")).toBeTruthy();
+  expect(screen.getByText("No enviado")).toBeTruthy();
+  expect(screen.getByText("Sin confirmar")).toBeTruthy();
 });
 
 /** Gives the chat a height, which jsdom has not: `top` is where its reader is. */
@@ -90,7 +90,9 @@ const chat = (messages: { id: number; fromMe: boolean }[]) => (
   <Chat messages={messages} footer={() => null}>
     {messages.map(({ id }) => (
       <ChatItem key={id}>
-        <Bubble side="theirs">{`mensaje ${id}`}</Bubble>
+        <ChatMessage id={id} side="theirs">
+          <Bubble side="theirs">{`mensaje ${id}`}</Bubble>
+        </ChatMessage>
       </ChatItem>
     ))}
   </Chat>
@@ -134,26 +136,78 @@ test("earlier messages that load above are neither counted nor announced as new"
   expect(button("Ir al último mensaje").textContent).toBe("");
 });
 
+test("a message that arrives before a reply still waiting to go is new all the same", () => {
+  const { rerender } = render(chat([...theirs(1), ...ours(9)]));
+  layOut(region(), 400);
+  rerender(chat([...theirs(1, 2), ...ours(9)]));
+  expect(said()).toBe("Mensaje nuevo");
+  scrollTo(50);
+  rerender(chat([...theirs(1, 2, 3), ...ours(9)]));
+  expect(said()).toBe("1 mensaje nuevo");
+});
+
+/** Puts each message at its height in the chat, whose viewport is 100px high. */
+function placeAt(places: Map<string, number>) {
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    const isMessage = this.matches("[data-chat-part], [data-chat-message]");
+    const scrolled = this.closest("[role=region]")?.scrollTop ?? 0;
+    const top = isMessage ? (places.get(this.textContent) ?? 0) - scrolled : 0;
+    return new DOMRect(0, top, 100, isMessage ? 40 : 100);
+  });
+  onTestFinished(() => void vi.restoreAllMocks());
+}
+
 test("what is read stays put when something above it changes size", () => {
   const { rerender } = render(chat(theirs(1, 2, 3)));
   layOut(region(), 400);
-  const tops = new Map([
-    ["mensaje 1", -30],
-    ["mensaje 2", 20],
-    ["mensaje 3", 60],
+  const places = new Map([
+    ["mensaje 1", 20],
+    ["mensaje 2", 70],
+    ["mensaje 3", 300],
   ]);
-  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
-    const top = this.hasAttribute("data-chat-part") ? (tops.get(this.textContent) ?? 0) : 0;
-    return new DOMRect(0, top, 100, 40);
-  });
-  onTestFinished(() => void vi.restoreAllMocks());
+  placeAt(places);
   rerender(chat(theirs(1, 2, 3)));
   scrollTo(50);
-  // A photo over them took 200px more.
-  tops.set("mensaje 2", 220);
+  places.set("mensaje 2", 270).set("mensaje 3", 500);
   layOut(region(), 600);
   rerender(chat(theirs(1, 2, 3)));
   expect(region().scrollTop).toBe(250);
+});
+
+test("a photo that grows past the end of the view moves nothing", () => {
+  const { rerender } = render(chat(theirs(1, 2)));
+  layOut(region(), 600);
+  const places = new Map([
+    ["mensaje 1", 20],
+    ["mensaje 2", 300],
+  ]);
+  placeAt(places);
+  rerender(chat(theirs(1, 2)));
+  scrollTo(50);
+  places.set("mensaje 2", 500);
+  rerender(chat(theirs(1, 2)));
+  expect(region().scrollTop).toBe(50);
+});
+
+test("what is read stays put when its run is split, which makes it anew", () => {
+  const split = (key: string) => (
+    <Chat messages={theirs(1, 2)} footer={() => null}>
+      <ChatItem key={key}>
+        <ChatMessage id={1} side="ours">
+          <Bubble side="ours">mensaje 1</Bubble>
+        </ChatMessage>
+      </ChatItem>
+    </Chat>
+  );
+  const { rerender } = render(split("a"));
+  layOut(region(), 600);
+  const places = new Map([["mensaje 1", 70]]);
+  placeAt(places);
+  rerender(split("a"));
+  scrollTo(50);
+  places.set("mensaje 1", 90);
+  rerender(split("b"));
+  expect(region().scrollTop).toBe(70);
 });
 
 function Reply(props: Partial<ReplyBoxProps> & { onSend: () => void; onRecord: () => void }) {
