@@ -154,8 +154,13 @@ function AskOnLeaving({ ask }: { ask: (leave: () => void) => void }) {
   const latest = useRef(ask);
   const isHere = useRef(false);
   const [, draw] = useReducer((times: number) => times + 1, 0);
-  const drawn = useRef<(() => void) | null>(null);
-  useEffect(() => drawn.current?.());
+  const waiting = useRef<(() => void)[]>([]);
+  const goOn = () => {
+    for (const resolve of waiting.current.splice(0)) {
+      resolve();
+    }
+  };
+  useEffect(goOn);
   useEffect(() => {
     latest.current = ask;
   }, [ask]);
@@ -165,7 +170,7 @@ function AskOnLeaving({ ask }: { ask: (leave: () => void) => void }) {
     asking.push(askLatest);
     return () => {
       isHere.current = false;
-      drawn.current?.();
+      goOn();
       asking.splice(asking.indexOf(askLatest), 1);
     };
   }, []);
@@ -181,7 +186,7 @@ function AskOnLeaving({ ask }: { ask: (leave: () => void) => void }) {
         // A save closes the dialog and goes on to the record at once: let React close it first,
         // which it does by the time it has drawn this too.
         await new Promise<void>((resolve) => {
-          drawn.current = resolve;
+          waiting.current.push(resolve);
           draw();
         });
       }
